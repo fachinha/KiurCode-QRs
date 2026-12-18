@@ -223,6 +223,15 @@ await t('revendedor pausado no entra más', async () => {
   assert.equal((await call('GET', '/api/data', { as: JUAN })).status, 401);
 });
 
+await t('admin pasa una tarjeta de un vendedor a su stock y a otro', async () => {
+  let r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000083'], reseller_email: '' } });
+  assert.deepEqual(r.json.assigned, ['QR000083']);
+  let d = await call('GET', '/api/data', { as: ADMIN });
+  assert.equal(d.json.qrs.find(q => q.key === 'QR000083').reseller_email, '');
+  r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000083'], reseller_email: SOFI } });
+  assert.deepEqual(r.json.assigned, ['QR000083']);
+});
+
 await t('reset_seed pide confirmación', async () => {
   assert.equal((await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'reset_seed' } })).status, 400);
 });

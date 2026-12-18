@@ -639,6 +639,7 @@ h1, h2, h3, .font-display {
 .col-qr  { width: 92px; text-align: center !important; }
 .col-url { width: auto; }
 .col-place { width: 250px; }
+.col-seller { width: 150px; }
 .col-hits { width: 110px; text-align: center !important; }
 .col-actions { width: 130px; text-align: center !important; }
 
@@ -1303,3 +1304,14 @@ body:not([data-role="reseller"]) .reseller-only {
 .login-card p { color: var(--text-secondary); margin: 0 0 18px; }
 
 body[data-role="reseller"] [data-delete-hit] { display: none !important; }
+
+.seller-select {
+  width: 100%;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+  background: #FFFFFF;
+  color: var(--text-primary);
+}

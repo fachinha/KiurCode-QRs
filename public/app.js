@@ -202,6 +202,29 @@ function getLastHitMap() {
   return map;
 }
 
+// De quién es cada tarjeta: tarjeta vieja, un revendedor o tu propio stock.
+function sellerLabel(qr) {
+  if (!qr) return '';
+  if (Number(qr.legacy) === 1) return 'Tarjeta vieja';
+  if (!qr.reseller_email) return 'Mi stock';
+  const u = (STATE.users || []).find(x => x.email === qr.reseller_email);
+  return u ? (u.name || u.email) : qr.reseller_email;
+}
+
+function renderSellerCell(qr) {
+  const label = sellerLabel(qr);
+  const fixed = Number(qr.legacy) === 1 || Boolean(qr.sold_at);
+  if (fixed) {
+    const cls = Number(qr.legacy) === 1 ? 'off' : 'paid';
+    return `<span class="pill ${cls}" title="${qr.sold_at ? 'Vendida: no se puede reasignar' : 'Funciona con el sistema viejo'}">${escapeHtml(label)}</span>`;
+  }
+  const options = ['<option value="">Mi stock</option>']
+    .concat((STATE.users || [])
+      .filter(u => Number(u.active) === 1 || u.email === qr.reseller_email)
+      .map(u => `<option value="${escapeHtml(u.email)}" ${u.email === qr.reseller_email ? 'selected' : ''}>${escapeHtml(u.name || u.email)}</option>`));
+  return `<select class="seller-select" data-seller-key="${escapeHtml(qr.key)}" title="Cambiar de quién es esta tarjeta">${options.join('')}</select>`;
+}
+
 function updateTopCountersAndBanner() {
   const hitCounts = getHitCountMap();
   const totalQrs = STATE.qrs.length;
@@ -228,7 +251,8 @@ function updateTopCountersAndBanner() {
     const qrObj = STATE.qrs.find(q => q.key === latest.key);
     const placeLabel = qrObj && qrObj.place ? qrObj.place : (qrObj && qrObj.url ? 'Asignado sin nombre' : 'Libre / Sin link asignado');
     keyEl.textContent = latest.key;
-    detailsEl.textContent = `${placeLabel} • ${latest.dateTime}`;
+    const seller = qrObj ? sellerLabel(qrObj) : '';
+    detailsEl.textContent = `${placeLabel}${seller ? ' • ' + seller : ''} • ${latest.dateTime}`;
   }
 }
 
@@ -288,7 +312,7 @@ function renderSpreadsheet() {
     if (STATE.sheetFilter === 'SCANNED_EMPTY' && (hasUrl || hits === 0)) return false;
 
     if (query) {
-      const hay = `${qr.key} ${qr.place || ''} ${qr.url || ''}`.toLowerCase();
+      const hay = `${qr.key} ${qr.place || ''} ${qr.url || ''} ${sellerLabel(qr)}`.toLowerCase();
       if (!hay.includes(query)) return false;
     }
     return true;
@@ -298,7 +322,7 @@ function renderSpreadsheet() {
 
   if (filtered.length === 0) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td colspan="7" style="text-align:center; padding:36px; color:var(--text-muted);">No se encontraron filas para el filtro actual.</td>`;
+    tr.innerHTML = `<td colspan="8" style="text-align:center; padding:36px; color:var(--text-muted);">No se encontraron filas para el filtro actual.</td>`;
     tbody.appendChild(tr);
     return;
   }
@@ -362,6 +386,7 @@ function renderSpreadsheet() {
           >
         </div>
       </td>
+      <td>${renderSellerCell(qr)}</td>
       <td style="text-align:center;">
         <button
           type="button"
@@ -421,6 +446,29 @@ function setupSpreadsheetEvents() {
 
   // Auto-save on blur or Enter/Arrow navigation
   tbody.addEventListener('change', async (e) => {
+    const sellerSelect = e.target.closest('.seller-select');
+    if (sellerSelect) {
+      const key = sellerSelect.getAttribute('data-seller-key');
+      setSaveStatus('saving', `Asignando ${key}...`);
+      try {
+        const res = await api('/api/qrs', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'assign', keys: [key], reseller_email: sellerSelect.value })
+        });
+        const data = await res.json();
+        if (!data.ok || (data.assigned || []).length === 0) {
+          const reason = data.error || ((data.skipped || [])[0] || {}).reason || 'no se pudo asignar';
+          throw new Error(reason);
+        }
+        await fetchAndRenderAll();
+        setSaveStatus('saved', `${key}: ${sellerSelect.value ? 'asignada' : 'en tu stock'}`);
+      } catch (err) {
+        setSaveStatus('saving', `${key}: ${err.message}`);
+        await fetchAndRenderAll();
+      }
+      return;
+    }
+
     const input = e.target.closest('.sheet-input');
     if (!input) return;
     await saveRowFromInput(input);
