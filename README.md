@@ -20,15 +20,30 @@ Aplicación web ultrarrápida para gestionar códigos QR dinámicos como en Goog
 
 ---
 
+## Admin y revendedores
+
+- **Admin (vos):** planilla completa, generar tarjetas, darle stock a cada revendedor, ver sus ventas y marcar comisiones pagadas (pestaña **Revendedores**).
+- **Revendedor:** solo ve sus tarjetas. Activa una cuando la vende (comercio, link, contacto y forma de pago) y ve cuánta comisión tiene a cobrar (pestaña **Mis tarjetas**). No puede tocar tarjetas de otros ni las 80 viejas (`QR000001` a `QR000080`, que siguen funcionando con el sistema viejo).
+- Una tarjeta sin activar que escanea un cliente muestra `/sin-activar.html`. Si la escanea un revendedor o el admin con sesión iniciada, abre el panel para activarla.
+- El login lo hace **Cloudflare Access**. Los pasos están en [docs/LOGIN-CLOUDFLARE.md](docs/LOGIN-CLOUDFLARE.md). Sin esas variables, el panel no deja entrar a nadie.
+
+---
+
 ## Cómo probarla en tu PC ahora mismo
 
-Ejecutá en la terminal dentro de esta carpeta:
+Necesitás Node 22.5 o más nuevo. No hay que instalar nada más.
 
 ```bash
 node server.js
 ```
 
-Y abrí en tu navegador: **`http://localhost:8788`**
+Abrí **`http://localhost:8788/panel/`**. Entrás como admin (`admin@local`). Para ver el panel de un revendedor, agregalo desde la pestaña Revendedores y después corré:
+
+```bash
+DEV_AUTH_EMAIL=mail-del-revendedor@gmail.com node server.js
+```
+
+Los datos de prueba quedan en `data/local.sqlite`, que no se sube a GitHub.
 
 ---
 

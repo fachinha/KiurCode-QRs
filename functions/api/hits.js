@@ -1,27 +1,21 @@
 import { deleteHit, resolveAndRecordHit } from '../_shared/db.js';
-
-const JSON_HEADERS = {
-  'Content-Type': 'application/json; charset=utf-8',
-  'Access-Control-Allow-Origin': '*'
-};
+import { requireRole, jsonResponse } from '../_shared/auth.js';
 
 export async function onRequestPost(context) {
+  const auth = await requireRole(context, 'admin');
+  if (auth.response) return auth.response;
   try {
     const body = await context.request.json();
     const res = await resolveAndRecordHit(context.env, body.key, context.waitUntil);
-    return new Response(JSON.stringify({ ok: true, ...res }), {
-      status: 200,
-      headers: JSON_HEADERS
-    });
+    return jsonResponse({ ok: true, ...res });
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: err.message }), {
-      status: 400,
-      headers: JSON_HEADERS
-    });
+    return jsonResponse({ ok: false, error: err.message }, 400);
   }
 }
 
 export async function onRequestDelete(context) {
+  const auth = await requireRole(context, 'admin');
+  if (auth.response) return auth.response;
   try {
     const url = new URL(context.request.url);
     let id = url.searchParams.get('id');
@@ -30,16 +24,9 @@ export async function onRequestDelete(context) {
       id = body.id;
     }
     if (!id) throw new Error('Falta el ID del hit a eliminar');
-
     const res = await deleteHit(context.env, id);
-    return new Response(JSON.stringify({ ok: true, ...res }), {
-      status: 200,
-      headers: JSON_HEADERS
-    });
+    return jsonResponse({ ok: true, ...res });
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: err.message }), {
-      status: 400,
-      headers: JSON_HEADERS
-    });
+    return jsonResponse({ ok: false, error: err.message }, 400);
   }
 }

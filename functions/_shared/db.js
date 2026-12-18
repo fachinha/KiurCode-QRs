@@ -46,6 +46,17 @@ export function getArgentinaTimeParts(nowMs = Date.now()) {
 
 let d1Initialized = false;
 
+// Columnas nuevas de qrs para el sistema de revendedores. Se agregan solas si
+// faltan (no se borra ni se cambia nada de lo que ya existe).
+const QR_EXTRA_COLUMNS = [
+  ['reseller_email', "TEXT DEFAULT ''"],
+  ['sold_at', "TEXT DEFAULT ''"],
+  ['client_contact', "TEXT DEFAULT ''"],
+  ['payment_method', "TEXT DEFAULT ''"],
+  ['commission_paid_at', "TEXT DEFAULT ''"],
+  ['legacy', 'INTEGER DEFAULT 0']
+];
+
 export async function ensureD1Initialized(db) {
   if (!db || d1Initialized) return;
 
@@ -53,13 +64,34 @@ export async function ensureD1Initialized(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS qrs (key TEXT PRIMARY KEY, url TEXT DEFAULT '', place TEXT DEFAULT '', active INTEGER DEFAULT 1, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS hits (id INTEGER PRIMARY KEY AUTOINCREMENT, qr_key TEXT NOT NULL, url TEXT DEFAULT '', timestamp INTEGER NOT NULL, date TEXT NOT NULL, date_time TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT DEFAULT '', active INTEGER DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_hits_qr_key ON hits(qr_key)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_hits_timestamp ON hits(timestamp)`)
   ]);
 
+  const colsRes = await db.prepare(`PRAGMA table_info(qrs)`).all();
+  const existingCols = new Set((colsRes.results || []).map(c => c.name));
+  for (const [name, def] of QR_EXTRA_COLUMNS) {
+    if (!existingCols.has(name)) {
+      await db.prepare(`ALTER TABLE qrs ADD COLUMN ${name} ${def}`).run();
+    }
+  }
+  await db.prepare(`CREATE INDEX IF NOT EXISTS idx_qrs_reseller ON qrs(reseller_email)`).run();
+
   const countRow = await db.prepare(`SELECT COUNT(*) as total FROM qrs`).first();
   if (!countRow || Number(countRow.total) === 0) {
     await seedD1Database(db);
+  }
+
+  // Una sola vez: las 80 tarjetas viejas (QR000001 a QR000080) se marcan como
+  // "legado". Las tarjetas vendidas leen el sistema viejo (Sheet), así que acá
+  // son una copia: ningún revendedor las puede tocar.
+  const legacyDone = await db.prepare(`SELECT value FROM settings WHERE key = 'migration_legacy_done'`).first();
+  if (!legacyDone) {
+    await db.batch([
+      db.prepare(`UPDATE qrs SET legacy = 1 WHERE key >= 'QR000001' AND key <= 'QR000080'`),
+      db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('migration_legacy_done', '1')`)
+    ]);
   }
 
   d1Initialized = true;
@@ -95,36 +127,181 @@ export async function seedD1Database(db) {
   }
 }
 
-export async function getAllData(env) {
+export const DEFAULT_COMMISSION = 10000;
+export const DEFAULT_PRICE = 20000;
+
+const QR_COLUMNS = `key, url, place, active, reseller_email, sold_at, client_contact, payment_method, commission_paid_at, legacy`;
+
+// identity: { email, role } de auth.js. Sin identity (uso interno) devuelve todo.
+export async function getAllData(env, identity = null) {
   const db = env?.DB;
   if (db) {
     await ensureD1Initialized(db);
+    const isReseller = identity && identity.role === 'reseller';
+
+    const qrsStmt = isReseller
+      ? db.prepare(`SELECT ${QR_COLUMNS} FROM qrs WHERE reseller_email = ? ORDER BY key ASC`).bind(identity.email)
+      : db.prepare(`SELECT ${QR_COLUMNS} FROM qrs ORDER BY key ASC`);
+    const hitsStmt = isReseller
+      ? db.prepare(`SELECT h.id, h.qr_key as key, h.url, h.timestamp, h.date, h.date_time as dateTime FROM hits h JOIN qrs q ON q.key = h.qr_key WHERE q.reseller_email = ? ORDER BY h.timestamp ASC, h.id ASC`).bind(identity.email)
+      : db.prepare(`SELECT id, qr_key as key, url, timestamp, date, date_time as dateTime FROM hits ORDER BY timestamp ASC, id ASC`);
+
     const [settingsRes, qrsRes, hitsRes] = await db.batch([
       db.prepare(`SELECT key, value FROM settings`),
-      db.prepare(`SELECT key, url, place, active FROM qrs ORDER BY key ASC`),
-      db.prepare(`SELECT id, qr_key as key, url, timestamp, date, date_time as dateTime FROM hits ORDER BY timestamp ASC, id ASC`)
+      qrsStmt,
+      hitsStmt
     ]);
 
-    const settings = { basePage: INITIAL_DATA.settings.basePage };
+    const allSettings = {
+      basePage: INITIAL_DATA.settings.basePage,
+      commissionPerCard: String(DEFAULT_COMMISSION),
+      pricePerCard: String(DEFAULT_PRICE)
+    };
     for (const row of (settingsRes.results || [])) {
-      settings[row.key] = row.value;
+      allSettings[row.key] = row.value;
     }
+    const settings = isReseller
+      ? { basePage: allSettings.basePage, commissionPerCard: allSettings.commissionPerCard, pricePerCard: allSettings.pricePerCard }
+      : allSettings;
 
-    return {
+    const result = {
       storageMode: 'cloudflare-d1',
       settings,
       qrs: qrsRes.results || [],
       hits: hitsRes.results || []
     };
+    if (identity) result.me = { email: identity.email, role: identity.role, name: identity.name || '' };
+    if (identity && identity.role === 'admin') result.users = await listUsers(env);
+    return result;
   }
 
   const state = getMemoryState();
-  return {
+  const result = {
     storageMode: 'memory',
     settings: state.settings,
-    qrs: state.qrs,
-    hits: state.hits
+    qrs: identity && identity.role === 'reseller' ? [] : state.qrs,
+    hits: identity && identity.role === 'reseller' ? [] : state.hits
   };
+  if (identity) result.me = { email: identity.email, role: identity.role, name: identity.name || '' };
+  if (identity && identity.role === 'admin') result.users = [];
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Revendedores
+// ---------------------------------------------------------------------------
+
+function requireD1(env) {
+  if (!env?.DB) throw new Error('Esta función necesita la base de datos D1 conectada.');
+  return env.DB;
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+export async function getQR(env, key) {
+  const db = requireD1(env);
+  await ensureD1Initialized(db);
+  return db.prepare(`SELECT ${QR_COLUMNS} FROM qrs WHERE key = ?`).bind(sanitizeText(key)).first();
+}
+
+export async function listUsers(env) {
+  const db = requireD1(env);
+  await ensureD1Initialized(db);
+  const res = await db.prepare(`
+    SELECT u.email, u.name, u.active, u.created_at,
+      (SELECT COUNT(*) FROM qrs q WHERE q.reseller_email = u.email) AS assigned,
+      (SELECT COUNT(*) FROM qrs q WHERE q.reseller_email = u.email AND q.sold_at <> '') AS sold,
+      (SELECT COUNT(*) FROM qrs q WHERE q.reseller_email = u.email AND q.sold_at <> '' AND q.commission_paid_at = '') AS unpaid
+    FROM users u ORDER BY u.created_at ASC, u.email ASC`).all();
+  return res.results || [];
+}
+
+export async function upsertUser(env, { email, name = '', active = 1 }) {
+  const db = requireD1(env);
+  await ensureD1Initialized(db);
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) throw new Error('Mail inválido.');
+  await db.prepare(`INSERT INTO users (email, name, active) VALUES (?, ?, ?)
+                    ON CONFLICT(email) DO UPDATE SET name = excluded.name, active = excluded.active`)
+    .bind(cleanEmail, sanitizeText(name), active ? 1 : 0)
+    .run();
+  return { email: cleanEmail, name: sanitizeText(name), active: active ? 1 : 0 };
+}
+
+// Le da tarjetas de stock a un revendedor (o las devuelve a Lucas con email '').
+// Solo tarjetas nuevas (no legado) y que todavía no estén vendidas.
+export async function assignQRs(env, keys, resellerEmail) {
+  const db = requireD1(env);
+  await ensureD1Initialized(db);
+  const cleanEmail = String(resellerEmail || '').trim().toLowerCase();
+  if (cleanEmail) {
+    const user = await db.prepare(`SELECT email FROM users WHERE email = ?`).bind(cleanEmail).first();
+    if (!user) throw new Error('Ese revendedor no existe. Agregalo primero.');
+  }
+  const assigned = [];
+  const skipped = [];
+  for (const rawKey of (Array.isArray(keys) ? keys : [])) {
+    const key = sanitizeText(rawKey);
+    const qr = await db.prepare(`SELECT key, legacy, sold_at FROM qrs WHERE key = ?`).bind(key).first();
+    if (!qr) { skipped.push({ key, reason: 'no existe' }); continue; }
+    if (Number(qr.legacy) === 1) { skipped.push({ key, reason: 'es una tarjeta vieja' }); continue; }
+    if (qr.sold_at) { skipped.push({ key, reason: 'ya está vendida' }); continue; }
+    await db.prepare(`UPDATE qrs SET reseller_email = ?, updated_at = CURRENT_TIMESTAMP WHERE key = ?`).bind(cleanEmail, key).run();
+    assigned.push(key);
+  }
+  return { assigned, skipped };
+}
+
+export async function setCommissionPaid(env, keys, paid = true) {
+  const db = requireD1(env);
+  await ensureD1Initialized(db);
+  const stamp = paid ? nowIso() : '';
+  const updated = [];
+  for (const rawKey of (Array.isArray(keys) ? keys : [])) {
+    const key = sanitizeText(rawKey);
+    const res = await db.prepare(`UPDATE qrs SET commission_paid_at = ? WHERE key = ? AND sold_at <> '' AND reseller_email <> ''`).bind(stamp, key).run();
+    if (res?.meta?.changes) updated.push(key);
+  }
+  return { updated };
+}
+
+// El revendedor activa o corrige una tarjeta suya.
+export async function resellerUpdateQR(env, identity, body) {
+  const db = requireD1(env);
+  await ensureD1Initialized(db);
+  const key = sanitizeText(body.key);
+  const qr = await db.prepare(`SELECT ${QR_COLUMNS} FROM qrs WHERE key = ?`).bind(key).first();
+  if (!qr || qr.reseller_email !== identity.email) {
+    const err = new Error('Esta tarjeta no está asignada a vos.');
+    err.status = 403;
+    throw err;
+  }
+  if (Number(qr.legacy) === 1) {
+    const err = new Error('Las tarjetas viejas solo las cambia Lucas.');
+    err.status = 403;
+    throw err;
+  }
+
+  const url = body.url !== undefined ? sanitizeUrl(body.url) : qr.url;
+  if (url && !/^https?:\/\//i.test(url)) throw new Error('El link tiene que empezar con https://');
+  const place = body.place !== undefined ? sanitizeText(body.place) : qr.place;
+  const contact = body.client_contact !== undefined ? sanitizeText(body.client_contact) : qr.client_contact;
+  const payment = body.payment_method !== undefined ? sanitizeText(body.payment_method) : qr.payment_method;
+  if (url && !place) throw new Error('Poné el nombre del comercio.');
+
+  // La venta queda registrada la primera vez que la tarjeta recibe un link.
+  const soldAt = qr.sold_at || (url ? nowIso() : '');
+
+  await db.prepare(`UPDATE qrs SET url = ?, place = ?, client_contact = ?, payment_method = ?, sold_at = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE key = ?`)
+    .bind(url, place, contact, payment, soldAt, key)
+    .run();
+  return db.prepare(`SELECT ${QR_COLUMNS} FROM qrs WHERE key = ?`).bind(key).first();
+}
+
+export function _resetInitForTests() {
+  d1Initialized = false;
 }
 
 export async function resolveAndRecordHit(env, rawKey, waitUntil) {
@@ -157,7 +334,8 @@ export async function resolveAndRecordHit(env, rawKey, waitUntil) {
       found: true,
       key: qr.key,
       url: targetUrl,
-      place: qr.place || ''
+      place: qr.place || '',
+      active: qr.active === undefined || qr.active === null ? 1 : Number(qr.active)
     };
   }
 

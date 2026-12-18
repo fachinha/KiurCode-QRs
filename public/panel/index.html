@@ -23,7 +23,7 @@
        ==================================================================== -->
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="/" class="brand hero-title">
+      <a href="/panel/" class="brand hero-title">
         <div class="brand-logo" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="7" height="7" rx="1"></rect>
@@ -42,7 +42,7 @@
       </a>
 
       <nav class="nav-tabs hero-desc" aria-label="Vistas principales">
-        <button type="button" class="nav-tab active" data-view="sheet">
+        <button type="button" class="nav-tab active admin-only" data-view="sheet">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="18" height="18" rx="2"></rect>
             <line x1="3" y1="9" x2="21" y2="9"></line>
@@ -63,7 +63,27 @@
           <span class="tab-count" id="navHitsCount">0</span>
         </button>
 
-        <button type="button" class="nav-tab" data-view="print">
+        <button type="button" class="nav-tab reseller-only" data-view="mine">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+            <line x1="2" y1="10" x2="22" y2="10"></line>
+          </svg>
+          <span>Mis tarjetas</span>
+          <span class="tab-count" id="navMineCount">0</span>
+        </button>
+
+        <button type="button" class="nav-tab admin-only" data-view="resellers">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span>Revendedores</span>
+          <span class="tab-count" id="navResellersCount">0</span>
+        </button>
+
+        <button type="button" class="nav-tab admin-only" data-view="print">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="6 9 6 2 18 2 18 9"></polyline>
             <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
@@ -74,6 +94,7 @@
       </nav>
 
       <div class="topbar-right hero-ctas">
+        <span class="me-badge" id="meBadge" hidden></span>
         <div class="save-status saved" id="saveStatusIndicator">
           <span class="dotlive"></span>
           <span id="saveStatusText">Sincronizado</span>
@@ -88,7 +109,7 @@
   <main class="main-container">
 
     <!-- LIVE LAST SCAN BANNER (Ideal para identificar qué QR físico acabás de escanear) -->
-    <div class="live-scan-banner hero-visual" id="liveScanBanner">
+    <div class="live-scan-banner hero-visual admin-only" id="liveScanBanner">
       <div class="live-scan-info">
         <span class="dotlive"></span>
         <span>Último escaneo registrado:</span>
@@ -422,7 +443,143 @@
 
     </section>
 
+    <!-- ==================================================================
+         VIEW 4: MIS TARJETAS (REVENDEDOR)
+         ================================================================== -->
+    <section class="view-section reseller-only" id="view-mine">
+      <div class="sheet-header-card">
+        <div class="sheet-title-group">
+          <h2 id="mineHello">Mis tarjetas</h2>
+          <p>Activá una tarjeta cuando la vendés: elegila, pegá el link del comercio y guardá. La venta queda registrada sola.</p>
+        </div>
+        <div class="kpi-row" id="mineKpis"></div>
+      </div>
+
+      <div class="role-grid">
+        <div class="role-card">
+          <h3>Activar una tarjeta</h3>
+          <form id="activateForm" class="role-form" autocomplete="off">
+            <label>Tarjeta
+              <select id="activateKey" required></select>
+            </label>
+            <label>Nombre del comercio
+              <input type="text" id="activatePlace" maxlength="120" placeholder="Ej: Pollería Belgrano" required>
+            </label>
+            <label>Link de destino
+              <input type="url" id="activateUrl" maxlength="600" placeholder="https://g.page/r/... (reseña de Google, WhatsApp, Instagram)" required>
+            </label>
+            <label>Contacto del cliente
+              <input type="text" id="activateContact" maxlength="120" placeholder="Nombre y teléfono del dueño">
+            </label>
+            <label>¿Cómo pagó?
+              <select id="activatePayment">
+                <option value="Transferencia a Kiur Code">Transferencia a Kiur Code</option>
+                <option value="Efectivo (lo entrego a Lucas)">Efectivo (lo entrego a Lucas)</option>
+                <option value="Otro">Otro</option>
+              </select>
+            </label>
+            <div class="role-form-actions">
+              <a href="#" target="_blank" rel="noopener" class="btn" id="activateTestLink">Probar link</a>
+              <button type="submit" class="btn-live-cta">Guardar y activar</button>
+            </div>
+            <p class="role-form-msg" id="activateMsg" role="status"></p>
+          </form>
+        </div>
+
+        <div class="role-card">
+          <h3>Mis ventas</h3>
+          <div class="spreadsheet-scroll">
+            <table class="sheet-table role-table">
+              <thead>
+                <tr><th>Tarjeta</th><th>Comercio</th><th>Vendida</th><th>Escaneos</th><th>Comisión</th><th></th></tr>
+              </thead>
+              <tbody id="mineSalesBody"></tbody>
+            </table>
+          </div>
+          <h3 style="margin-top:22px;">Tarjetas sin vender</h3>
+          <p class="role-muted" id="mineStockList">—</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         VIEW 5: REVENDEDORES (ADMIN)
+         ================================================================== -->
+    <section class="view-section admin-only" id="view-resellers">
+      <div class="sheet-header-card">
+        <div class="sheet-title-group">
+          <h2>Revendedores</h2>
+          <p>Agregá a cada vendedor con su mail, dale tarjetas de stock y marcá las comisiones cuando las pagás.</p>
+        </div>
+        <div class="kpi-row" id="resellerKpis"></div>
+      </div>
+
+      <div class="role-grid">
+        <div class="role-card">
+          <h3>Agregar revendedor</h3>
+          <form id="addResellerForm" class="role-form" autocomplete="off">
+            <label>Nombre
+              <input type="text" id="resellerName" maxlength="80" placeholder="Ej: Sofi" required>
+            </label>
+            <label>Mail con el que va a entrar
+              <input type="email" id="resellerEmail" maxlength="120" placeholder="nombre@gmail.com" required>
+            </label>
+            <div class="role-form-actions">
+              <button type="submit" class="btn-live-cta">Agregar</button>
+            </div>
+            <p class="role-muted">Acordate de sumar ese mail también en Cloudflare Access, si no, no va a poder iniciar sesión.</p>
+            <p class="role-form-msg" id="addResellerMsg" role="status"></p>
+          </form>
+
+          <h3 style="margin-top:22px;">Darle tarjetas</h3>
+          <form id="assignForm" class="role-form" autocomplete="off">
+            <label>Revendedor
+              <select id="assignReseller" required></select>
+            </label>
+            <label>Tarjetas (una lista o un rango)
+              <input type="text" id="assignKeys" placeholder="QR000081-QR000085 o QR000090, QR000091" required>
+            </label>
+            <div class="role-form-actions">
+              <button type="button" class="btn" id="btnAssignNextFree">Usar las próximas 5 libres</button>
+              <button type="submit" class="btn-live-cta">Asignar</button>
+            </div>
+            <p class="role-form-msg" id="assignMsg" role="status"></p>
+          </form>
+        </div>
+
+        <div class="role-card">
+          <h3>Vendedores</h3>
+          <div class="spreadsheet-scroll">
+            <table class="sheet-table role-table">
+              <thead>
+                <tr><th>Nombre</th><th>Stock</th><th>Vendidas</th><th>A pagar</th><th></th></tr>
+              </thead>
+              <tbody id="resellersBody"></tbody>
+            </table>
+          </div>
+          <h3 style="margin-top:22px;">Ventas de revendedores</h3>
+          <div class="spreadsheet-scroll">
+            <table class="sheet-table role-table">
+              <thead>
+                <tr><th>Tarjeta</th><th>Comercio</th><th>Vendedor</th><th>Contacto · Pago</th><th>Comisión</th></tr>
+              </thead>
+              <tbody id="resellerSalesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
+
+  <!-- LOGIN NECESARIO -->
+  <div class="login-overlay" id="loginOverlay" hidden>
+    <div class="login-card">
+      <h2>Necesitás iniciar sesión</h2>
+      <p id="loginOverlayText">Entrá con el mail que te habilitó Kiur Code.</p>
+      <button type="button" class="btn-live-cta" id="btnRetryLogin">Iniciar sesión</button>
+    </div>
+  </div>
 
   <!-- ====================================================================
        MODAL: VISTA PREVIA Y DESCARGA DE QR EN ALTA RESOLUCIÓN
@@ -504,7 +661,7 @@
        FLOATING ACTION BUTTON (ALWAYS VISIBLE ON DESKTOP & MOBILE)
        ==================================================================== -->
   <div class="fab-container">
-    <button type="button" class="btn-live-cta fab-btn" id="fabQuickLocate" title="Ir al primer QR libre o recién escaneado">
+    <button type="button" class="btn-live-cta fab-btn admin-only" id="fabQuickLocate" title="Ir al primer QR libre o recién escaneado">
       <span class="dotlive"></span>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
         <rect x="3" y="3" width="7" height="7"></rect>
@@ -518,5 +675,6 @@
   </div>
 
   <script src="/app.js"></script>
+  <script src="/roles.js"></script>
 </body>
 </html>

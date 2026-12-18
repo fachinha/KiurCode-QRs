@@ -9,6 +9,8 @@ let STATE = {
   },
   qrs: [],
   hits: [],
+  users: [],
+  me: null,
   activeView: 'sheet',
   sheetFilter: 'ALL',
   searchQuery: '',
@@ -17,6 +19,29 @@ let STATE = {
 
 let hitsChartInstance = null;
 let rankingChartInstance = null;
+
+// Todas las llamadas a la API pasan por acá: mandan JSON y la cookie de sesión.
+async function api(path, options = {}) {
+  const opts = { cache: 'no-store', credentials: 'same-origin', ...options };
+  opts.headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  const res = await fetch(path, opts);
+  if (res.status === 401 || res.status === 403) {
+    showLoginOverlay(res.status);
+  }
+  return res;
+}
+
+function showLoginOverlay(status) {
+  const overlay = document.getElementById('loginOverlay');
+  if (!overlay) return;
+  const text = document.getElementById('loginOverlayText');
+  if (text) {
+    text.textContent = status === 403
+      ? 'Tu usuario no tiene permiso para esto. Si recién te dieron acceso, cerrá sesión y volvé a entrar.'
+      : 'Entrá con el mail que te habilitó Kiur Code.';
+  }
+  overlay.hidden = false;
+}
 
 // ==========================================================================
 // INITIALIZATION
@@ -29,6 +54,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupModalEvents();
   setupScrollReveal();
 
+  const retry = document.getElementById('btnRetryLogin');
+  if (retry) retry.addEventListener('click', () => window.location.reload());
+
   await fetchAndRenderAll();
 
   // Check if URL has ?scanned=QR0000XX from an unassigned physical QR scan
@@ -36,7 +64,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   const scannedKey = params.get('scanned');
   if (scannedKey) {
     setTimeout(() => {
-      jumpToQrRow(scannedKey, true);
+      if (STATE.me && STATE.me.role === 'reseller') {
+        if (typeof openActivationFor === 'function') openActivationFor(scannedKey);
+      } else {
+        jumpToQrRow(scannedKey, true);
+      }
     }, 250);
   }
 });
@@ -44,9 +76,22 @@ document.addEventListener('DOMContentLoaded', async () => {
 async function fetchAndRenderAll() {
   setSaveStatus('saving', 'Sincronizando...');
   try {
-    const res = await fetch('/api/data', { cache: 'no-store' });
+    const res = await api('/api/data');
     if (!res.ok) throw new Error('Error HTTP ' + res.status);
     const data = await res.json();
+
+    const firstLoad = !STATE.me;
+    STATE.me = data.me || null;
+    STATE.users = Array.isArray(data.users) ? data.users : [];
+    document.body.dataset.role = STATE.me ? STATE.me.role : '';
+    const meBadge = document.getElementById('meBadge');
+    if (meBadge && STATE.me) {
+      meBadge.textContent = (STATE.me.role === 'admin' ? 'Admin · ' : 'Revendedor · ') + (STATE.me.name || STATE.me.email);
+      meBadge.hidden = false;
+    }
+    if (firstLoad && STATE.me && STATE.me.role === 'reseller') {
+      switchView('mine');
+    }
 
     STATE.storageMode = data.storageMode || 'cloudflare-d1';
     STATE.settings = data.settings || { basePage: 'https://fachinha.github.io/QRdinamicos/' };
@@ -60,6 +105,7 @@ async function fetchAndRenderAll() {
     populateAnalyticsQRFilter();
     updateAnalyticsDashboard();
     renderPrintableGridAndSnippet();
+    if (typeof renderRoleViews === 'function') renderRoleViews();
 
     const modeLabel = STATE.storageMode === 'cloudflare-d1' ? 'Sincronizado (D1)' : 'Sincronizado';
     setSaveStatus('saved', modeLabel);
@@ -474,9 +520,8 @@ function setupSpreadsheetEvents() {
   document.getElementById('btnAddBatchQrs').addEventListener('click', async () => {
     setSaveStatus('saving', 'Generando +10 QRs...');
     try {
-      const res = await fetch('/api/qrs', {
+      const res = await api('/api/qrs', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'batch', count: 10 })
       });
       const data = await res.json();
@@ -497,9 +542,8 @@ async function saveBasePage(newBasePage) {
   const clean = newBasePage.trim() || 'https://fachinha.github.io/QRdinamicos/';
   STATE.settings.basePage = clean;
   setSaveStatus('saving', 'Guardando Base Page...');
-  await fetch('/api/settings', {
+  await api('/api/settings', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ basePage: clean })
   });
   renderSpreadsheet();
@@ -550,9 +594,8 @@ async function saveRowFromInput(input) {
 async function updateQrRecord(key, url, place) {
   setSaveStatus('saving', `Guardando ${key}...`);
   try {
-    const res = await fetch('/api/qrs', {
+    const res = await api('/api/qrs', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key, url, place, active: 1 })
     });
     const data = await res.json();
@@ -572,6 +615,10 @@ async function updateQrRecord(key, url, place) {
 }
 
 function jumpToQrRow(key, focusUrl = true) {
+  if (STATE.me && STATE.me.role === 'reseller') {
+    if (typeof openActivationFor === 'function') openActivationFor(key);
+    return;
+  }
   switchView('sheet');
   // Ensure filter shows this row
   STATE.sheetFilter = 'ALL';
@@ -639,7 +686,7 @@ function setupAnalyticsEvents() {
     const hitId = btn.getAttribute('data-delete-hit');
     if (!hitId) return;
 
-    await fetch(`/api/hits?id=${encodeURIComponent(hitId)}`, { method: 'DELETE' });
+    await api(`/api/hits?id=${encodeURIComponent(hitId)}`, { method: 'DELETE' });
     STATE.hits = STATE.hits.filter(h => String(h.id) !== String(hitId));
     updateTopCountersAndBanner();
     renderSpreadsheet();
@@ -1044,9 +1091,8 @@ function setupModalEvents() {
 
     if (qrsToImport.length > 0) {
       setSaveStatus('saving', `Importando ${qrsToImport.length} QRs...`);
-      await fetch('/api/qrs', {
+      await api('/api/qrs', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'import', qrs: qrsToImport })
       });
       importModal.classList.remove('open');

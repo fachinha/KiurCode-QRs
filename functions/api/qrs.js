@@ -1,71 +1,87 @@
-import { upsertQR, createBatchQRs, deleteQR, bulkImportQRs, seedD1Database } from '../_shared/db.js';
+import {
+  upsertQR,
+  createBatchQRs,
+  deleteQR,
+  bulkImportQRs,
+  seedD1Database,
+  assignQRs,
+  setCommissionPaid,
+  resellerUpdateQR,
+  getQR
+} from '../_shared/db.js';
+import { requireRole, jsonResponse } from '../_shared/auth.js';
 
-const JSON_HEADERS = {
-  'Content-Type': 'application/json; charset=utf-8',
-  'Access-Control-Allow-Origin': '*'
-};
+function errorResponse(err) {
+  return jsonResponse({ ok: false, error: err.message }, err.status || 400);
+}
 
+// Guardar una tarjeta.
+// Admin: puede cambiar cualquier tarjeta.
+// Revendedor: solo las suyas, y solo link, comercio, contacto y forma de pago.
 export async function onRequestPut(context) {
+  const auth = await requireRole(context, 'admin', 'reseller');
+  if (auth.response) return auth.response;
   try {
     const body = await context.request.json();
-    const updated = await upsertQR(context.env, body);
-    return new Response(JSON.stringify({ ok: true, qr: updated }), {
-      status: 200,
-      headers: JSON_HEADERS
-    });
+    if (auth.identity.role === 'reseller') {
+      const qr = await resellerUpdateQR(context.env, auth.identity, body);
+      return jsonResponse({ ok: true, qr });
+    }
+    await upsertQR(context.env, body);
+    const qr = context.env?.DB ? await getQR(context.env, body.key) : body;
+    return jsonResponse({ ok: true, qr });
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: err.message }), {
-      status: 400,
-      headers: JSON_HEADERS
-    });
+    return errorResponse(err);
   }
 }
 
 export async function onRequestPost(context) {
+  const auth = await requireRole(context, 'admin');
+  if (auth.response) return auth.response;
   try {
     const body = await context.request.json();
     const action = body.action || 'add';
 
     if (action === 'batch') {
       const created = await createBatchQRs(context.env, body.count || 10);
-      return new Response(JSON.stringify({ ok: true, created }), {
-        status: 200,
-        headers: JSON_HEADERS
-      });
+      return jsonResponse({ ok: true, created });
     }
 
     if (action === 'import') {
       const res = await bulkImportQRs(context.env, body.qrs || []);
-      return new Response(JSON.stringify({ ok: true, ...res }), {
-        status: 200,
-        headers: JSON_HEADERS
-      });
+      return jsonResponse({ ok: true, ...res });
+    }
+
+    if (action === 'assign') {
+      const res = await assignQRs(context.env, body.keys || [], body.reseller_email || '');
+      return jsonResponse({ ok: true, ...res });
+    }
+
+    if (action === 'commission') {
+      const res = await setCommissionPaid(context.env, body.keys || [], body.paid !== false);
+      return jsonResponse({ ok: true, ...res });
     }
 
     if (action === 'reset_seed') {
+      // Pisa la base con los datos de ejemplo. Pide confirmación explícita.
+      if (body.confirm !== 'BORRAR') throw new Error('Para restaurar la base mandá confirm: "BORRAR".');
       if (context.env?.DB) {
         await seedD1Database(context.env.DB);
       }
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: JSON_HEADERS
-      });
+      return jsonResponse({ ok: true });
     }
 
-    const created = await upsertQR(context.env, body);
-    return new Response(JSON.stringify({ ok: true, qr: created }), {
-      status: 200,
-      headers: JSON_HEADERS
-    });
+    await upsertQR(context.env, body);
+    const qr = context.env?.DB ? await getQR(context.env, body.key) : body;
+    return jsonResponse({ ok: true, qr });
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: err.message }), {
-      status: 400,
-      headers: JSON_HEADERS
-    });
+    return errorResponse(err);
   }
 }
 
 export async function onRequestDelete(context) {
+  const auth = await requireRole(context, 'admin');
+  if (auth.response) return auth.response;
   try {
     const url = new URL(context.request.url);
     let key = url.searchParams.get('key');
@@ -74,16 +90,9 @@ export async function onRequestDelete(context) {
       key = body.key;
     }
     if (!key) throw new Error('Falta la clave del QR a eliminar');
-
     const res = await deleteQR(context.env, key);
-    return new Response(JSON.stringify({ ok: true, ...res }), {
-      status: 200,
-      headers: JSON_HEADERS
-    });
+    return jsonResponse({ ok: true, ...res });
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: err.message }), {
-      status: 400,
-      headers: JSON_HEADERS
-    });
+    return errorResponse(err);
   }
 }

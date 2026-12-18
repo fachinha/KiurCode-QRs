@@ -1,22 +1,20 @@
 import { updateSettings } from '../_shared/db.js';
+import { requireRole, jsonResponse } from '../_shared/auth.js';
 
-const JSON_HEADERS = {
-  'Content-Type': 'application/json; charset=utf-8',
-  'Access-Control-Allow-Origin': '*'
-};
+const ALLOWED_KEYS = ['basePage', 'commissionPerCard', 'pricePerCard'];
 
 export async function onRequestPut(context) {
+  const auth = await requireRole(context, 'admin');
+  if (auth.response) return auth.response;
   try {
     const body = await context.request.json();
-    const settings = await updateSettings(context.env, body);
-    return new Response(JSON.stringify({ ok: true, settings }), {
-      status: 200,
-      headers: JSON_HEADERS
-    });
+    const clean = {};
+    for (const k of ALLOWED_KEYS) {
+      if (body[k] !== undefined) clean[k] = body[k];
+    }
+    const settings = await updateSettings(context.env, clean);
+    return jsonResponse({ ok: true, settings });
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: err.message }), {
-      status: 400,
-      headers: JSON_HEADERS
-    });
+    return jsonResponse({ ok: false, error: err.message }, 400);
   }
 }

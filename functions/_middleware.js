@@ -1,4 +1,5 @@
 import { resolveAndRecordHit } from './_shared/db.js';
+import { getIdentity, jsonResponse, rejectNonJsonWrite } from './_shared/auth.js';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -47,7 +48,7 @@ export async function onRequest(context) {
         });
       }
 
-      if (result.found && result.url) {
+      if (result.found && result.url && result.active !== 0) {
         return new Response(null, {
           status: 302,
           headers: {
@@ -57,15 +58,32 @@ export async function onRequest(context) {
         });
       }
 
-      // QR exists in sheet/DB but has no URL assigned yet -> open dashboard highlighting this QR so user can identify/assign it!
-      const targetDashboardUrl = new URL('/', request.url);
-      targetDashboardUrl.searchParams.set('scanned', qrKey);
-      targetDashboardUrl.searchParams.set('status', result.found ? 'unassigned' : 'notfound');
+      // Tarjeta sin link (o pausada, o que no existe).
+      // Si quien escanea es Lucas o un revendedor con sesión iniciada, va al panel
+      // para activarla. Cualquier otra persona ve la página pública de "sin activar".
+      const status = !result.found ? 'notfound' : (result.url ? 'paused' : 'unassigned');
+      let identity = null;
+      try {
+        identity = await getIdentity(request, env);
+      } catch {
+        identity = null;
+      }
+
+      const target = identity
+        ? new URL('/panel/', request.url)
+        : new URL('/sin-activar.html', request.url);
+      if (identity) {
+        target.searchParams.set('scanned', qrKey);
+        target.searchParams.set('status', status);
+      } else {
+        target.searchParams.set('k', qrKey);
+        target.searchParams.set('status', status);
+      }
 
       return new Response(null, {
         status: 302,
         headers: {
-          'Location': targetDashboardUrl.toString(),
+          'Location': target.toString(),
           'Cache-Control': 'no-store, no-cache, must-revalidate'
         }
       });
@@ -74,6 +92,24 @@ export async function onRequest(context) {
         return new Response('', { status: 500, headers: CORS_HEADERS });
       }
     }
+  }
+
+  // La raíz sin código de tarjeta lleva al panel (que pide login).
+  if ((path === '/' || path === '/index.html') && request.method === 'GET') {
+    return Response.redirect(new URL('/panel/', request.url).toString(), 302);
+  }
+
+  // Toda la API (menos /api/redirect, que es pública) necesita login.
+  if (path.startsWith('/api/') && path !== '/api/redirect') {
+    const badWrite = rejectNonJsonWrite(request);
+    if (badWrite) return badWrite;
+
+    const identity = await getIdentity(request, env).catch(() => null);
+    if (!identity) {
+      return jsonResponse({ ok: false, error: 'Necesitás iniciar sesión con un mail habilitado.' }, 401);
+    }
+    context.data = context.data || {};
+    context.data.identity = identity;
   }
 
   const response = await next();
