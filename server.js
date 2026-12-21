@@ -226,6 +226,10 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 400, { ok: false, error: 'Acción desconocida' });
   }
 
+  if (pathname === '/api/sync' && req.method === 'POST') {
+    return sendJson(res, 501, { ok: false, code: 'not_configured', error: 'La sincronización con el Sheet solo corre en Cloudflare' });
+  }
+
   if (pathname === '/api/hits' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req);

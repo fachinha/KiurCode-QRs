@@ -1,4 +1,7 @@
 import { upsertQR, createBatchQRs, deleteQR, bulkImportQRs, seedD1Database } from '../_shared/db.js';
+import { isLegacyKey } from '../_shared/legacy.js';
+
+const LEGACY_MSG = 'Los QR viejos (QR000001 a QR000080) se editan en el Google Sheet y se sincronizan solos.';
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -8,6 +11,7 @@ const JSON_HEADERS = {
 export async function onRequestPut(context) {
   try {
     const body = await context.request.json();
+    if (isLegacyKey(body.key)) throw new Error(LEGACY_MSG);
     const updated = await upsertQR(context.env, body);
     return new Response(JSON.stringify({ ok: true, qr: updated }), {
       status: 200,
@@ -52,6 +56,7 @@ export async function onRequestPost(context) {
       });
     }
 
+    if (isLegacyKey(body.key)) throw new Error(LEGACY_MSG);
     const created = await upsertQR(context.env, body);
     return new Response(JSON.stringify({ ok: true, qr: created }), {
       status: 200,
@@ -74,6 +79,7 @@ export async function onRequestDelete(context) {
       key = body.key;
     }
     if (!key) throw new Error('Falta la clave del QR a eliminar');
+    if (isLegacyKey(key)) throw new Error(LEGACY_MSG);
 
     const res = await deleteQR(context.env, key);
     return new Response(JSON.stringify({ ok: true, ...res }), {
