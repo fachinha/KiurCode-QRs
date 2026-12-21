@@ -331,3 +331,76 @@ export async function bulkImportQRs(env, qrsList) {
   }
   return { imported: count };
 }
+
+// --------------------------------------------------------------------------
+// Importar escaneos del Google Sheet viejo (hoja Hits)
+// --------------------------------------------------------------------------
+// Los QR impresos con la base de GitHub (QR000001 a QR000080) registran cada
+// escaneo en el Google Sheet. Para que Analytics muestre lo mismo, se suman acá.
+// Se compara por QR y minuto: si en un minuto el Sheet tiene 3 escaneos de un QR
+// y la base ya tiene 1, se agregan 2. Así importar el historial completo dos
+// veces no duplica nada, aunque el CSV no traiga los segundos.
+const MINUTE_MS = 60 * 1000;
+
+function hitBucket(key, timestamp) {
+  return `${key}|${Math.floor(Number(timestamp) / MINUTE_MS)}`;
+}
+
+export function planHitsImport(existingHits, incomingHits) {
+  const have = new Map();
+  for (const h of existingHits || []) {
+    const b = hitBucket(h.key, h.timestamp);
+    have.set(b, (have.get(b) || 0) + 1);
+  }
+
+  const toInsert = [];
+  let alreadyThere = 0;
+  for (const h of incomingHits || []) {
+    const key = sanitizeText(h && h.key);
+    const timestamp = Number(h && h.timestamp);
+    if (!key || !Number.isFinite(timestamp) || timestamp <= 0) continue;
+    const b = hitBucket(key, timestamp);
+    const left = have.get(b) || 0;
+    if (left > 0) {
+      have.set(b, left - 1);
+      alreadyThere++;
+      continue;
+    }
+    const parts = getArgentinaTimeParts(timestamp);
+    toInsert.push({
+      key,
+      url: sanitizeUrl(h.url),
+      timestamp,
+      date: parts.date,
+      dateTime: parts.dateTime
+    });
+  }
+  return { toInsert, alreadyThere };
+}
+
+export async function importHits(env, incomingHits) {
+  if (!Array.isArray(incomingHits)) throw new Error('Lista de escaneos inválida');
+  if (incomingHits.length > 20000) throw new Error('Demasiadas filas en una sola importación');
+
+  const db = env?.DB;
+  if (db) {
+    await ensureD1Initialized(db);
+    const existing = await db.prepare(`SELECT qr_key as key, timestamp FROM hits`).all();
+    const { toInsert, alreadyThere } = planHitsImport(existing.results || [], incomingHits);
+    const stmts = toInsert.map(h =>
+      db.prepare(`INSERT INTO hits (qr_key, url, timestamp, date, date_time) VALUES (?, ?, ?, ?, ?)`)
+        .bind(h.key, h.url, h.timestamp, h.date, h.dateTime)
+    );
+    for (let i = 0; i < stmts.length; i += 50) {
+      await db.batch(stmts.slice(i, i + 50));
+    }
+    return { added: toInsert.length, alreadyThere };
+  }
+
+  const state = getMemoryState();
+  const { toInsert, alreadyThere } = planHitsImport(state.hits, incomingHits);
+  let nextId = state.hits.reduce((max, h) => Math.max(max, Number(h.id) || 0), 0) + 1;
+  for (const h of toInsert) state.hits.push({ id: nextId++, ...h });
+  state.hits.sort((a, b) => a.timestamp - b.timestamp);
+  return { added: toInsert.length, alreadyThere };
+}

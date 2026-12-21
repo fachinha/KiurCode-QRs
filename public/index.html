@@ -257,7 +257,22 @@
               <option value="ALL">Todo el tiempo</option>
             </select>
           </div>
+
+          <button type="button" class="btn" id="btnOpenHitsImport" title="Sumar los escaneos que quedaron en el Google Sheet">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Traer escaneos del Sheet</span>
+          </button>
         </div>
+      </div>
+
+      <!-- Aviso cuando los datos quedaron atrasados respecto del Google Sheet -->
+      <div class="stale-hits-notice" id="staleHitsNotice" hidden>
+        <strong>Estos números pueden estar atrasados.</strong>
+        <span id="staleHitsText"></span>
       </div>
 
       <!-- KPI Cards -->
@@ -501,6 +516,44 @@
   </div>
 
   <!-- ====================================================================
+       MODAL: TRAER ESCANEOS DE LA HOJA HITS DEL GOOGLE SHEET
+       ==================================================================== -->
+  <div class="modal-backdrop" id="hitsImportModal">
+    <div class="modal-card" style="max-width:600px;">
+      <div class="modal-header">
+        <div>
+          <h3>Traer escaneos del Google Sheet</h3>
+          <p style="margin:2px 0 0; font-size:13.5px; color:var(--text-secondary);">Los QR impresos con la base de GitHub registran sus escaneos en la hoja Hits del Sheet. Esto los suma acá sin tocar el Sheet.</p>
+        </div>
+        <button type="button" class="btn btn-icon" id="btnCloseHitsImport" aria-label="Cerrar">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <ol style="margin:0 0 12px; padding-left:20px; font-size:13.5px; color:var(--text-secondary); line-height:1.6;">
+        <li>En el Google Sheet, abrí la pestaña <strong>Hits</strong>.</li>
+        <li><strong>Archivo → Descargar → CSV</strong> y elegí el archivo acá, o seleccioná toda la hoja, copiala y pegala abajo.</li>
+        <li>Podés traer la hoja entera cada vez: lo que ya está acá no se duplica.</li>
+      </ol>
+
+      <input type="file" id="hitsImportFile" accept=".csv,.tsv,.txt,text/csv" style="margin-bottom:10px; font-size:13px;">
+      <textarea id="hitsImportTextarea" class="mono" rows="7" style="width:100%; padding:12px; border-radius:10px; border:1px solid var(--border-light); font-size:12px; margin-bottom:10px;" placeholder="QR000042	https://...	20/12/2026 17:24:10"></textarea>
+      <p id="hitsImportPreview" style="margin:0 0 14px; font-size:13px; color:var(--text-secondary); min-height:18px;"></p>
+
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button type="button" class="btn" id="btnCancelHitsImport">Cancelar</button>
+        <button type="button" class="btn-live-cta" id="btnConfirmHitsImport" disabled>
+          <span class="dotlive"></span>
+          <span>Sumar escaneos</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================
        FLOATING ACTION BUTTON (ALWAYS VISIBLE ON DESKTOP & MOBILE)
        ==================================================================== -->
   <div class="fab-container">
@@ -517,6 +570,7 @@
     </button>
   </div>
 
+  <script src="/hits-import.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

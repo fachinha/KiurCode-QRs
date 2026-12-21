@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupNavigation();
   setupSpreadsheetEvents();
   setupAnalyticsEvents();
+  setupHitsImport();
   setupModalEvents();
   setupScrollReveal();
 
@@ -648,7 +649,88 @@ function setupAnalyticsEvents() {
   });
 }
 
+// Los QR impresos con la base de GitHub guardan sus escaneos en el Google Sheet, no acá.
+// Si el último escaneo guardado acá tiene más de un día, avisamos que puede faltar lo del Sheet.
+const STALE_HITS_MS = 24 * 60 * 60 * 1000;
+
+function updateStaleHitsNotice() {
+  const notice = document.getElementById('staleHitsNotice');
+  if (!notice) return;
+  const latest = getLatestHit();
+  const isStale = !latest || (Date.now() - Number(latest.timestamp)) > STALE_HITS_MS;
+  notice.hidden = !isStale;
+  if (!isStale) return;
+  const when = latest ? `El último escaneo guardado acá es del ${latest.dateTime}.` : 'Todavía no hay escaneos guardados acá.';
+  document.getElementById('staleHitsText').textContent =
+    `${when} Los QR impresos con la base de GitHub (QR000001 a QR000080) guardan sus escaneos en el Google Sheet. Usá «Traer escaneos del Sheet» para sumarlos.`;
+}
+
+function setupHitsImport() {
+  const modal = document.getElementById('hitsImportModal');
+  const textarea = document.getElementById('hitsImportTextarea');
+  const fileInput = document.getElementById('hitsImportFile');
+  const preview = document.getElementById('hitsImportPreview');
+  const confirmBtn = document.getElementById('btnConfirmHitsImport');
+  let parsed = { hits: [], skipped: 0 };
+
+  function refreshPreview() {
+    parsed = window.KiurHitsImport.parseSheetHits(textarea.value);
+    confirmBtn.disabled = parsed.hits.length === 0;
+    if (!textarea.value.trim()) {
+      preview.textContent = '';
+    } else if (parsed.hits.length === 0) {
+      preview.textContent = 'No encontré filas con clave y fecha. Revisá que sea la pestaña Hits.';
+    } else {
+      const last = parsed.hits.reduce((a, b) => (b.timestamp > a.timestamp ? b : a));
+      preview.textContent = `${parsed.hits.length} escaneos leídos, el último del ${last.dateTime}.` +
+        (parsed.skipped ? ` ${parsed.skipped} filas sin fecha se saltean.` : '');
+    }
+  }
+
+  function close() {
+    modal.classList.remove('open');
+    textarea.value = '';
+    fileInput.value = '';
+    refreshPreview();
+  }
+
+  document.getElementById('btnOpenHitsImport').addEventListener('click', () => modal.classList.add('open'));
+  document.getElementById('btnCloseHitsImport').addEventListener('click', close);
+  document.getElementById('btnCancelHitsImport').addEventListener('click', close);
+  textarea.addEventListener('input', refreshPreview);
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    textarea.value = await file.text();
+    refreshPreview();
+  });
+
+  confirmBtn.addEventListener('click', async () => {
+    if (parsed.hits.length === 0) return;
+    confirmBtn.disabled = true;
+    setSaveStatus('saving', `Sumando ${parsed.hits.length} escaneos...`);
+    try {
+      const res = await fetch('/api/hits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'import', hits: parsed.hits })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Error HTTP ' + res.status);
+      close();
+      await fetchAndRenderAll();
+      setSaveStatus('saved', `${data.added} escaneos nuevos (${data.alreadyThere} ya estaban)`);
+    } catch (err) {
+      console.error('Error importando escaneos:', err);
+      preview.textContent = 'No se pudo importar: ' + err.message;
+      confirmBtn.disabled = false;
+      setSaveStatus('saving', 'Error al importar');
+    }
+  });
+}
+
 function updateAnalyticsDashboard() {
+  updateStaleHitsNotice();
   const selectedQR = document.getElementById('qrFilter').value;
   const period = document.getElementById('periodFilter').value;
   const now = Date.now();

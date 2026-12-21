@@ -226,6 +226,23 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 400, { ok: false, error: 'Acción desconocida' });
   }
 
+  if (pathname === '/api/hits' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      if (body.action !== 'import') return sendJson(res, 400, { ok: false, error: 'Acción desconocida' });
+      const { planHitsImport } = await import('./functions/_shared/db.js');
+      const db = loadDb();
+      const { toInsert, alreadyThere } = planHitsImport(db.hits, body.hits || []);
+      let nextId = db.hits.reduce((max, h) => Math.max(max, Number(h.id) || 0), 0) + 1;
+      for (const h of toInsert) db.hits.push({ id: nextId++, ...h });
+      db.hits.sort((a, b) => a.timestamp - b.timestamp);
+      saveDb(db);
+      return sendJson(res, 200, { ok: true, added: toInsert.length, alreadyThere });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
   if (pathname === '/api/hits' && req.method === 'DELETE') {
     const id = parsedUrl.searchParams.get('id');
     const db = loadDb();

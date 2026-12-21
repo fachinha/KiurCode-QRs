@@ -1,4 +1,4 @@
-import { deleteHit, resolveAndRecordHit } from '../_shared/db.js';
+import { deleteHit, importHits, resolveAndRecordHit } from '../_shared/db.js';
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -8,6 +8,13 @@ const JSON_HEADERS = {
 export async function onRequestPost(context) {
   try {
     const body = await context.request.json();
+    if (body.action === 'import') {
+      const imported = await importHits(context.env, body.hits);
+      return new Response(JSON.stringify({ ok: true, ...imported }), {
+        status: 200,
+        headers: JSON_HEADERS
+      });
+    }
     const res = await resolveAndRecordHit(context.env, body.key, context.waitUntil);
     return new Response(JSON.stringify({ ok: true, ...res }), {
       status: 200,

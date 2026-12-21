@@ -1153,3 +1153,20 @@ h1, h2, h3, .font-display {
     padding: 0 16px;
   }
 }
+
+/* Aviso de estadísticas atrasadas respecto del Google Sheet */
+.stale-hits-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  background: #FFF8E6;
+  border: 1px solid #F2D58A;
+  color: #6B4E00;
+  border-radius: var(--radius-lg);
+  padding: 12px 18px;
+  margin-bottom: 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.stale-hits-notice[hidden] { display: none; }
