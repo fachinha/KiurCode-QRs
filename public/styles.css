@@ -1170,3 +1170,8 @@ h1, h2, h3, .font-display {
   line-height: 1.5;
 }
 .stale-hits-notice[hidden] { display: none; }
+.btn-live-cta:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}

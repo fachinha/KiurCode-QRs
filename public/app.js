@@ -682,7 +682,7 @@ function setupHitsImport() {
       preview.textContent = 'No encontré filas con clave y fecha. Revisá que sea la pestaña Hits.';
     } else {
       const last = parsed.hits.reduce((a, b) => (b.timestamp > a.timestamp ? b : a));
-      preview.textContent = `${parsed.hits.length} escaneos leídos, el último del ${last.dateTime}.` +
+      preview.textContent = `${parsed.hits.length} ${parsed.hits.length === 1 ? 'escaneo leído' : 'escaneos leídos'}, el último del ${last.dateTime}.` +
         (parsed.skipped ? ` ${parsed.skipped} filas sin fecha se saltean.` : '');
     }
   }
