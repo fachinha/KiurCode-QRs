@@ -1,0 +1,16 @@
+# Worker que sincroniza los QR viejos con el Google Sheet cada 15 minutos.
+# Deploy: desde esta carpeta, `npx wrangler deploy`.
+# Variables (cargarlas en Cloudflare, no acá):
+#   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT   (pegar el JSON de la cuenta de servicio)
+#   npx wrangler secret put SHEET_ID                 (el id del Sheet "QRs DINAMICOS")
+name = "kiurcode-qrs-sync"
+main = "index.js"
+compatibility_date = "2024-11-01"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kiurcode-qrs-db"
+database_id = "cca78685-1198-47df-b986-b9ff70baf3d3"

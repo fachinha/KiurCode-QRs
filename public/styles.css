@@ -1315,3 +1315,54 @@ body[data-role="reseller"] [data-delete-hit] { display: none !important; }
   background: #FFFFFF;
   color: var(--text-primary);
 }
+
+/* Aviso de estadísticas atrasadas respecto del Google Sheet */
+.stale-hits-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  background: #FFF8E6;
+  border: 1px solid #F2D58A;
+  color: #6B4E00;
+  border-radius: var(--radius-lg);
+  padding: 12px 18px;
+  margin-bottom: 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.stale-hits-notice[hidden] { display: none; }
+.btn-live-cta:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* QR viejos (solo lectura) y aviso de base de QR nuevos */
+.legacy-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #F1F5FB;
+  border: 1px solid #CBD8EA;
+  color: #24364F;
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin: 14px 0 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.legacy-notice.warn {
+  background: #FFF8E6;
+  border-color: #F2D58A;
+  color: #6B4E00;
+}
+.legacy-notice[hidden],
+[data-only-group][hidden] { display: none !important; }
+.sync-status { font-weight: 600; }
+.sync-status.error { color: #A12A2A; }
+.sheet-input[readonly] {
+  background: transparent;
+  cursor: default;
+  color: var(--text-secondary);
+}

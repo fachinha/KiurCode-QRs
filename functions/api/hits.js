@@ -1,4 +1,4 @@
-import { deleteHit, resolveAndRecordHit } from '../_shared/db.js';
+import { deleteHit, importHits, resolveAndRecordHit } from '../_shared/db.js';
 import { requireRole, jsonResponse } from '../_shared/auth.js';
 
 export async function onRequestPost(context) {
@@ -6,6 +6,10 @@ export async function onRequestPost(context) {
   if (auth.response) return auth.response;
   try {
     const body = await context.request.json();
+    if (body.action === 'import') {
+      const imported = await importHits(context.env, body.hits);
+      return jsonResponse({ ok: true, ...imported });
+    }
     const res = await resolveAndRecordHit(context.env, body.key, context.waitUntil);
     return jsonResponse({ ok: true, ...res });
   } catch (err) {

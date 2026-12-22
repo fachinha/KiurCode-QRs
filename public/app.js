@@ -12,10 +12,44 @@ let STATE = {
   users: [],
   me: null,
   activeView: 'sheet',
+  sheetGroup: 'nuevos',
   sheetFilter: 'ALL',
   searchQuery: '',
   selectedModalQrKey: null
 };
+
+// QR viejos: QR000001 a QR000080, impresos con la base de GitHub. Redirigen con el
+// Google Sheet, así que acá son de solo lectura. Los nuevos se manejan desde acá.
+const LEGACY_MAX_NUMBER = 80;
+const LEGACY_BASE_PAGE = 'https://fachinha.github.io/QRdinamicos/';
+
+function isLegacyKey(key) {
+  const m = String(key || '').trim().match(/^QR0*(\d+)$/i);
+  return !m || Number(m[1]) <= LEGACY_MAX_NUMBER;
+}
+
+function groupOfKey(key) {
+  return isLegacyKey(key) ? 'viejos' : 'nuevos';
+}
+
+function qrsOfGroup(group) {
+  if (group === 'ALL') return STATE.qrs;
+  return STATE.qrs.filter(q => groupOfKey(q.key) === group);
+}
+
+function readLastSync() {
+  try {
+    return STATE.settings.lastSheetSync ? JSON.parse(STATE.settings.lastSheetSync) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function formatArDateTime(ms) {
+  const d = new Date(Number(ms) - 3 * 60 * 60 * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
 
 let hitsChartInstance = null;
 let rankingChartInstance = null;
@@ -51,8 +85,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupNavigation();
   setupSpreadsheetEvents();
   setupAnalyticsEvents();
+  setupHitsImport();
+  setupSyncButton();
   setupModalEvents();
   setupScrollReveal();
+  applySheetGroupUi();
 
   const retry = document.getElementById('btnRetryLogin');
   if (retry) retry.addEventListener('click', () => window.location.reload());
@@ -100,6 +137,7 @@ async function fetchAndRenderAll() {
 
     document.getElementById('basePageInput').value = STATE.settings.basePage || 'https://fachinha.github.io/QRdinamicos/';
 
+    applySheetGroupUi();
     updateTopCountersAndBanner();
     renderSpreadsheet();
     populateAnalyticsQRFilter();
@@ -131,7 +169,8 @@ function setupNavigation() {
   document.querySelectorAll('.nav-tab').forEach(btn => {
     btn.addEventListener('click', () => {
       const view = btn.getAttribute('data-view');
-      switchView(view);
+      const group = btn.getAttribute('data-group');
+      switchView(view, group);
     });
   });
 
@@ -149,18 +188,26 @@ function setupNavigation() {
   document.getElementById('fabQuickLocate').addEventListener('click', () => {
     // Find first free QR (or recently scanned unassigned QR)
     const hitCounts = getHitCountMap();
-    const scannedEmpty = STATE.qrs.find(q => !q.url && (hitCounts[q.key] || 0) > 0);
-    const firstFree = scannedEmpty || STATE.qrs.find(q => !q.url);
+    const nuevos = qrsOfGroup('nuevos');
+    const scannedEmpty = nuevos.find(q => !q.url && (hitCounts[q.key] || 0) > 0);
+    const firstFree = scannedEmpty || nuevos.find(q => !q.url);
     if (firstFree) {
       jumpToQrRow(firstFree.key, true);
     }
   });
 }
 
-function switchView(viewName) {
+function switchView(viewName, group) {
   STATE.activeView = viewName;
+  if (viewName === 'sheet' && group && group !== STATE.sheetGroup) {
+    STATE.sheetGroup = group;
+    applySheetGroupUi();
+    renderSpreadsheet();
+  }
   document.querySelectorAll('.nav-tab').forEach(t => {
-    t.classList.toggle('active', t.getAttribute('data-view') === viewName);
+    const sameView = t.getAttribute('data-view') === viewName;
+    const tGroup = t.getAttribute('data-group');
+    t.classList.toggle('active', sameView && (!tGroup || tGroup === STATE.sheetGroup));
   });
   document.querySelectorAll('.view-section').forEach(s => {
     s.classList.toggle('active', s.id === `view-${viewName}`);
@@ -227,12 +274,14 @@ function renderSellerCell(qr) {
 
 function updateTopCountersAndBanner() {
   const hitCounts = getHitCountMap();
-  const totalQrs = STATE.qrs.length;
-  const assignedQrs = STATE.qrs.filter(q => Boolean(q.url && q.url.trim())).length;
+  const groupQrs = qrsOfGroup(STATE.sheetGroup);
+  const totalQrs = groupQrs.length;
+  const assignedQrs = groupQrs.filter(q => Boolean(q.url && q.url.trim())).length;
   const freeQrs = totalQrs - assignedQrs;
-  const scannedEmptyQrs = STATE.qrs.filter(q => !(q.url && q.url.trim()) && (hitCounts[q.key] || 0) > 0).length;
+  const scannedEmptyQrs = groupQrs.filter(q => !(q.url && q.url.trim()) && (hitCounts[q.key] || 0) > 0).length;
 
-  document.getElementById('navQrCount').textContent = totalQrs;
+  document.getElementById('navQrCountNew').textContent = qrsOfGroup('nuevos').length;
+  document.getElementById('navQrCountOld').textContent = qrsOfGroup('viejos').length;
   document.getElementById('navHitsCount').textContent = STATE.hits.length.toLocaleString('es-AR');
 
   document.getElementById('countAll').textContent = totalQrs;
@@ -261,7 +310,10 @@ function updateTopCountersAndBanner() {
 // ==========================================================================
 
 function buildQrEncodedUrl(key) {
-  let base = (STATE.settings.basePage || window.location.origin + '/').trim();
+  // Los viejos están impresos con la base de GitHub: siempre se muestran con esa.
+  let base = isLegacyKey(key)
+    ? LEGACY_BASE_PAGE
+    : (STATE.settings.basePage || window.location.origin + '/').trim();
   if (!base.includes('?')) {
     if (!base.endsWith('/')) base += '/';
     return `${base}?k=${encodeURIComponent(key)}`;
@@ -303,7 +355,8 @@ function renderSpreadsheet() {
   const lastHits = getLastHitMap();
   const query = STATE.searchQuery.trim().toLowerCase();
 
-  const filtered = STATE.qrs.filter(qr => {
+  const readOnly = STATE.sheetGroup === 'viejos';
+  const filtered = qrsOfGroup(STATE.sheetGroup).filter(qr => {
     const hasUrl = Boolean(qr.url && qr.url.trim());
     const hits = hitCounts[qr.key] || 0;
 
@@ -322,7 +375,11 @@ function renderSpreadsheet() {
 
   if (filtered.length === 0) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td colspan="8" style="text-align:center; padding:36px; color:var(--text-muted);">No se encontraron filas para el filtro actual.</td>`;
+    const emptyNew = STATE.sheetGroup === 'nuevos' && qrsOfGroup('nuevos').length === 0;
+    const msg = emptyNew
+      ? 'Todavía no hay QR nuevos. Tocá «Agregar +10 QRs» para crear los primeros (arrancan en QR000081).'
+      : 'No se encontraron filas para el filtro actual.';
+    tr.innerHTML = `<td colspan="8" style="text-align:center; padding:36px; color:var(--text-muted);">${msg}</td>`;
     tbody.appendChild(tr);
     return;
   }
@@ -369,7 +426,8 @@ function renderSpreadsheet() {
             data-key="${escapeHtml(qr.key)}"
             data-row="${idx}"
             value="${escapeHtml(qr.url || '')}"
-            placeholder="Pegá acá el link (Google Review, WhatsApp, Instagram...)"
+            placeholder="${readOnly ? 'Sin link en el Sheet' : 'Pegá acá el link (Google Review, WhatsApp, Instagram...)'}"
+            ${readOnly ? 'readonly title="Se edita en el Google Sheet"' : ''}
           >
         </div>
       </td>
@@ -382,7 +440,8 @@ function renderSpreadsheet() {
             data-key="${escapeHtml(qr.key)}"
             data-row="${idx}"
             value="${escapeHtml(qr.place || '')}"
-            placeholder="Nombre del local / cliente..."
+            placeholder="${readOnly ? 'Sin nombre en el Sheet' : 'Nombre del local / cliente...'}"
+            ${readOnly ? 'readonly title="Se edita en el Google Sheet"' : ''}
           >
         </div>
       </td>
@@ -414,12 +473,12 @@ function renderSpreadsheet() {
               <line x1="10" y1="14" x2="21" y2="3"></line>
             </svg>
           </a>
-          <button type="button" class="btn btn-icon" data-action="clear-row" data-key="${escapeHtml(qr.key)}" title="Vaciar destino y liberar este QR">
+${readOnly ? '' : `          <button type="button" class="btn btn-icon" data-action="clear-row" data-key="${escapeHtml(qr.key)}" title="Vaciar destino y liberar este QR">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="3 6 5 6 21 6"></polyline>
               <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
             </svg>
-          </button>
+          </button>`}
         </div>
       </td>
     `;
@@ -600,7 +659,9 @@ async function saveBasePage(newBasePage) {
 }
 
 async function saveRowFromInput(input) {
+  if (input.readOnly) return;
   const key = input.getAttribute('data-key');
+  if (isLegacyKey(key)) return;
   const tr = input.closest('tr');
   if (!key || !tr) return;
 
@@ -667,7 +728,7 @@ function jumpToQrRow(key, focusUrl = true) {
     if (typeof openActivationFor === 'function') openActivationFor(key);
     return;
   }
-  switchView('sheet');
+  switchView('sheet', groupOfKey(key));
   // Ensure filter shows this row
   STATE.sheetFilter = 'ALL';
   STATE.searchQuery = '';
@@ -684,7 +745,7 @@ function jumpToQrRow(key, focusUrl = true) {
     void row.offsetWidth;
     row.classList.add('row-highlight');
 
-    if (focusUrl) {
+    if (focusUrl && !isLegacyKey(key)) {
       const urlInput = row.querySelector('.sheet-input[data-field="url"]');
       if (urlInput) {
         setTimeout(() => urlInput.focus(), 300);
@@ -702,8 +763,10 @@ function populateAnalyticsQRFilter() {
   if (!select) return;
   const currentVal = select.value || 'ALL';
 
-  select.innerHTML = `<option value="ALL">Todos los QR (${STATE.qrs.length})</option>`;
-  STATE.qrs.forEach(qr => {
+  const group = document.getElementById('groupFilter').value || 'ALL';
+  const groupQrs = qrsOfGroup(group);
+  select.innerHTML = `<option value="ALL">Todos los QR (${groupQrs.length})</option>`;
+  groupQrs.forEach(qr => {
     const option = document.createElement('option');
     option.value = qr.key;
     const labelPlace = qr.place ? qr.place : (qr.url ? 'Asignado sin nombre' : 'Libre');
@@ -717,6 +780,10 @@ function populateAnalyticsQRFilter() {
 }
 
 function setupAnalyticsEvents() {
+  document.getElementById('groupFilter').addEventListener('change', () => {
+    populateAnalyticsQRFilter();
+    updateAnalyticsDashboard();
+  });
   document.getElementById('qrFilter').addEventListener('change', updateAnalyticsDashboard);
   document.getElementById('periodFilter').addEventListener('change', updateAnalyticsDashboard);
 
@@ -743,12 +810,171 @@ function setupAnalyticsEvents() {
   });
 }
 
+// Los QR impresos con la base de GitHub guardan sus escaneos en el Google Sheet, no acá.
+// Si el último escaneo guardado acá tiene más de un día, avisamos que puede faltar lo del Sheet.
+const STALE_HITS_MS = 24 * 60 * 60 * 1000;
+
+function updateStaleHitsNotice() {
+  const notice = document.getElementById('staleHitsNotice');
+  if (!notice) return;
+  const sync = readLastSync();
+  const syncFresh = sync && sync.ok && (Date.now() - Number(sync.at)) < 2 * 60 * 60 * 1000;
+  if (syncFresh) {
+    notice.hidden = true;
+    return;
+  }
+  const latest = getLatestHit();
+  const isStale = !latest || (Date.now() - Number(latest.timestamp)) > STALE_HITS_MS || (sync && !sync.ok);
+  notice.hidden = !isStale;
+  if (!isStale) return;
+  const when = latest ? `El último escaneo guardado acá es del ${latest.dateTime}.` : 'Todavía no hay escaneos guardados acá.';
+  const why = sync && !sync.ok
+    ? `La última sincronización con el Sheet falló (${formatArDateTime(sync.at)}).`
+    : 'La sincronización automática con el Sheet todavía no está andando.';
+  document.getElementById('staleHitsText').textContent =
+    `${when} ${why} Los QR viejos guardan sus escaneos en el Google Sheet; mientras tanto podés usar «Traer escaneos del Sheet».`;
+}
+
+function describeLastSync() {
+  const sync = readLastSync();
+  if (!sync) return { text: 'Sincronización con el Sheet: todavía no corrió.', error: false };
+  if (!sync.ok) return { text: `Última sincronización (${formatArDateTime(sync.at)}) falló: ${sync.error}`, error: true };
+  return {
+    text: `Última sincronización: ${formatArDateTime(sync.at)}. Sumó ${sync.added} escaneos nuevos; el Sheet tiene ${sync.sheetHits}.`,
+    error: false
+  };
+}
+
+function applySheetGroupUi() {
+  const group = STATE.sheetGroup;
+  document.querySelectorAll('[data-only-group]').forEach(el => {
+    el.hidden = el.getAttribute('data-only-group') !== group;
+  });
+  const title = document.getElementById('sheetTitle');
+  const subtitle = document.getElementById('sheetSubtitle');
+  if (group === 'viejos') {
+    title.textContent = 'QR viejos';
+    subtitle.textContent = 'QR000001 a QR000080, impresos con la base de GitHub. Se sincronizan solos con el Google Sheet.';
+  } else {
+    title.textContent = 'QR nuevos';
+    subtitle.textContent = 'Hacé clic en cualquier celda de destino o nombre del local para editar. Se guarda automáticamente al salir o presionar Enter.';
+  }
+  const warning = document.getElementById('newBaseWarning');
+  if (warning && group === 'nuevos') {
+    const base = String(STATE.settings.basePage || '').toLowerCase();
+    warning.hidden = !base.includes('github.io');
+  }
+  const status = describeLastSync();
+  const statusEl = document.getElementById('syncStatusText');
+  if (statusEl) {
+    statusEl.textContent = status.text;
+    statusEl.classList.toggle('error', status.error);
+  }
+  updateTopCountersAndBanner();
+}
+
+function setupSyncButton() {
+  const btn = document.getElementById('btnSyncNow');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    setSaveStatus('saving', 'Sincronizando con el Sheet...');
+    try {
+      const res = await fetch('/api/sync', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      await fetchAndRenderAll();
+      if (data.ok) {
+        setSaveStatus('saved', `${data.added} escaneos nuevos del Sheet`);
+      } else {
+        setSaveStatus('saving', data.code === 'not_configured' ? 'Falta configurar la sincronización' : 'No se pudo sincronizar');
+        const statusEl = document.getElementById('syncStatusText');
+        if (statusEl && data.error) {
+          statusEl.textContent = data.error;
+          statusEl.classList.add('error');
+        }
+      }
+    } catch (err) {
+      console.error('Error sincronizando:', err);
+      setSaveStatus('saving', 'No se pudo sincronizar');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function setupHitsImport() {
+  const modal = document.getElementById('hitsImportModal');
+  const textarea = document.getElementById('hitsImportTextarea');
+  const fileInput = document.getElementById('hitsImportFile');
+  const preview = document.getElementById('hitsImportPreview');
+  const confirmBtn = document.getElementById('btnConfirmHitsImport');
+  let parsed = { hits: [], skipped: 0 };
+
+  function refreshPreview() {
+    parsed = window.KiurHitsImport.parseSheetHits(textarea.value);
+    confirmBtn.disabled = parsed.hits.length === 0;
+    if (!textarea.value.trim()) {
+      preview.textContent = '';
+    } else if (parsed.hits.length === 0) {
+      preview.textContent = 'No encontré filas con clave y fecha. Revisá que sea la pestaña Hits.';
+    } else {
+      const last = parsed.hits.reduce((a, b) => (b.timestamp > a.timestamp ? b : a));
+      preview.textContent = `${parsed.hits.length} ${parsed.hits.length === 1 ? 'escaneo leído' : 'escaneos leídos'}, el último del ${last.dateTime}.` +
+        (parsed.skipped ? ` ${parsed.skipped} filas sin fecha se saltean.` : '');
+    }
+  }
+
+  function close() {
+    modal.classList.remove('open');
+    textarea.value = '';
+    fileInput.value = '';
+    refreshPreview();
+  }
+
+  document.getElementById('btnOpenHitsImport').addEventListener('click', () => modal.classList.add('open'));
+  document.getElementById('btnCloseHitsImport').addEventListener('click', close);
+  document.getElementById('btnCancelHitsImport').addEventListener('click', close);
+  textarea.addEventListener('input', refreshPreview);
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    textarea.value = await file.text();
+    refreshPreview();
+  });
+
+  confirmBtn.addEventListener('click', async () => {
+    if (parsed.hits.length === 0) return;
+    confirmBtn.disabled = true;
+    setSaveStatus('saving', `Sumando ${parsed.hits.length} escaneos...`);
+    try {
+      const res = await fetch('/api/hits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'import', hits: parsed.hits })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Error HTTP ' + res.status);
+      close();
+      await fetchAndRenderAll();
+      setSaveStatus('saved', `${data.added} escaneos nuevos (${data.alreadyThere} ya estaban)`);
+    } catch (err) {
+      console.error('Error importando escaneos:', err);
+      preview.textContent = 'No se pudo importar: ' + err.message;
+      confirmBtn.disabled = false;
+      setSaveStatus('saving', 'Error al importar');
+    }
+  });
+}
+
 function updateAnalyticsDashboard() {
+  updateStaleHitsNotice();
   const selectedQR = document.getElementById('qrFilter').value;
   const period = document.getElementById('periodFilter').value;
   const now = Date.now();
 
+  const selectedGroup = document.getElementById('groupFilter').value || 'ALL';
   const filteredHits = STATE.hits.filter(hit => {
+    if (selectedGroup !== 'ALL' && groupOfKey(hit.key) !== selectedGroup) return false;
     if (selectedQR !== 'ALL' && hit.key !== selectedQR) return false;
     if (period === 'ALL') return true;
     const days = Number(period);

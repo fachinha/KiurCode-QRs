@@ -10,6 +10,15 @@ import {
   getQR
 } from '../_shared/db.js';
 import { requireRole, jsonResponse } from '../_shared/auth.js';
+import { isLegacyKey } from '../_shared/legacy.js';
+
+const LEGACY_MSG = 'Los QR viejos (QR000001 a QR000080) se editan en el Google Sheet y se sincronizan solos.';
+
+function legacyError() {
+  const err = new Error(LEGACY_MSG);
+  err.status = 403;
+  return err;
+}
 
 function errorResponse(err) {
   return jsonResponse({ ok: false, error: err.message }, err.status || 400);
@@ -23,6 +32,7 @@ export async function onRequestPut(context) {
   if (auth.response) return auth.response;
   try {
     const body = await context.request.json();
+    if (isLegacyKey(body.key)) throw legacyError();
     if (auth.identity.role === 'reseller') {
       const qr = await resellerUpdateQR(context.env, auth.identity, body);
       return jsonResponse({ ok: true, qr });
@@ -71,6 +81,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true });
     }
 
+    if (isLegacyKey(body.key)) throw legacyError();
     await upsertQR(context.env, body);
     const qr = context.env?.DB ? await getQR(context.env, body.key) : body;
     return jsonResponse({ ok: true, qr });
@@ -90,6 +101,7 @@ export async function onRequestDelete(context) {
       key = body.key;
     }
     if (!key) throw new Error('Falta la clave del QR a eliminar');
+    if (isLegacyKey(key)) throw legacyError();
     const res = await deleteQR(context.env, key);
     return jsonResponse({ ok: true, ...res });
   } catch (err) {

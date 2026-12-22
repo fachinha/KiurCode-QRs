@@ -286,4 +286,20 @@ await t('migración sobre una base vieja ya existente no rompe datos', async () 
   assert.equal(again.status, 200);
 });
 
+await t('lo nuevo de main: sincronizar e importar escaneos son solo del admin', async () => {
+  assert.equal((await call('POST', '/api/sync', { body: {} })).status, 401);
+  assert.equal((await call('POST', '/api/sync', { as: SOFI, body: {} })).status, 403);
+  assert.equal((await call('POST', '/api/hits', { as: SOFI, body: { action: 'import', hits: [] } })).status, 403);
+  const r = await call('POST', '/api/hits', { as: ADMIN, body: { action: 'import', hits: [{ key: 'QR000002', url: 'https://b.com', timestamp: 1766000000000 }] } });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.added, 1);
+});
+
+await t('el admin tampoco edita QR viejos desde la página (van por el Sheet)', async () => {
+  const r = await call('PUT', '/api/qrs', { as: ADMIN, body: { key: 'QR000010', url: 'https://x.com', place: 'X' } });
+  assert.equal(r.status, 403);
+  const a = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000010'], reseller_email: SOFI } });
+  assert.equal(a.json.skipped.length, 1);
+});
+
 console.log(`\n${passed} pruebas OK`);

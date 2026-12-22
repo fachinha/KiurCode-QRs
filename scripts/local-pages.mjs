@@ -18,7 +18,7 @@ const MIME = {
   '.ico': 'image/x-icon'
 };
 
-const API_ROUTES = ['data', 'qrs', 'hits', 'settings', 'users', 'me'];
+const API_ROUTES = ['data', 'qrs', 'hits', 'settings', 'users', 'me', 'sync'];
 const moduleCache = new Map();
 
 async function loadModule(file) {

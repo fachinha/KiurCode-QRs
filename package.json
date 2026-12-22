@@ -8,6 +8,6 @@
     "seed": "node scripts/generate-seed.js",
     "pages:dev": "npx wrangler pages dev public",
     "pages:deploy": "npx wrangler pages deploy public --project-name kiurcode-qrs",
-    "test": "node tests/roles.test.mjs"
+    "test": "node --test tests/*.test.mjs"
   }
 }
