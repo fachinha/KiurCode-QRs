@@ -59,7 +59,21 @@ Son dos pasos, y faltando cualquiera de los dos no entra:
 
 Para sacar a alguien: **Pausar** en el panel y borrar su mail de la política.
 
-## 5. Probar
+## 5. Probar la rama antes de pasarla a main
+
+Mientras la rama `roles-revendedores` no esté en main, lo nuevo vive en
+`https://roles-revendedores.kiurcode-qrs.pages.dev`. Para que tome las variables de **Preview**,
+en **Workers & Pages** > **kiurcode-qrs** > **Deployments** buscá el último deploy de esa rama y
+tocá **Retry deployment**.
+
+Ojo: la vista previa usa la misma base de datos que la página publicada. Lo que cambies ahí
+(revendedores, tarjetas asignadas) queda guardado de verdad. Probá con un revendedor de prueba y
+una tarjeta nueva, nunca con QR000001 a QR000080.
+
+Cuando protejas `/api` en el paso 2, la página publicada vieja deja de poder guardar cambios hasta
+que pases la rama a main. Conviene configurar, probar y pasar a main el mismo día.
+
+## 6. Probar después de pasar a main
 
 1. Abrí `https://kiurcode-qrs.pages.dev/panel/` en una ventana de incógnito: tiene que pedirte el mail y el código.
 2. Escaneá una tarjeta sin activar con el celular sin sesión: tiene que mostrar "Esta tarjeta todavía no está activada".
