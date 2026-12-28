@@ -14,7 +14,7 @@ Qué queda protegido y qué no:
 
 1. Entrá a dash.cloudflare.com y abrí **Zero Trust** en el menú de la izquierda.
 2. Elegí un nombre de equipo, por ejemplo `kiurcode`. Tu dirección de login va a ser `kiurcode.cloudflareaccess.com`.
-3. Elegí el plan **Free**. Si en ese paso te pide datos de pago, frená ahí y avisame antes de cargarlos.
+3. Elegí el plan **Free**. Según la documentación de Cloudflare, aunque sea gratis te pide cargar un medio de pago; con el plan Free no te cobra. Si te muestra algún precio distinto de $0, frená y avisame.
 
 El login por código al mail viene activado de entrada: la persona pone su mail y le llega un código.
 
