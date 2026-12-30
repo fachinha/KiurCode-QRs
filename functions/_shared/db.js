@@ -274,6 +274,8 @@ export async function assignQRs(env, keys, resellerEmail) {
   return { assigned, skipped };
 }
 
+// Marca ventas como rendidas: el vendedor ya le pasó a Lucas su parte.
+// (La columna se llama commission_paid_at por la versión anterior del sistema.)
 export async function setCommissionPaid(env, keys, paid = true) {
   const db = requireD1(env);
   await ensureD1Initialized(db);

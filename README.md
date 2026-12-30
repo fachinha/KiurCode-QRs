@@ -22,8 +22,8 @@ Aplicación web ultrarrápida para gestionar códigos QR dinámicos como en Goog
 
 ## Admin y revendedores
 
-- **Admin (vos):** planilla completa, generar tarjetas, darle stock a cada revendedor, ver sus ventas y marcar comisiones pagadas (pestaña **Revendedores**).
-- **Revendedor:** solo ve sus tarjetas. Activa una cuando la vende (comercio, link, contacto y forma de pago) y ve cuánta comisión tiene a cobrar (pestaña **Mis tarjetas**). No puede tocar tarjetas de otros ni las 80 viejas (`QR000001` a `QR000080`, que siguen funcionando con el sistema viejo).
+- **Admin (vos):** planilla completa, generar tarjetas, darle stock a cada revendedor, ver sus ventas, cuánto le debe cada uno y marcar cuándo le pagan (pestaña **Revendedores**).
+- **Revendedor:** solo ve sus tarjetas. Activa una cuando la vende (comercio, link, contacto y forma de pago) y ve cuánto ganó y cuánto le debe a Lucas. Él le cobra los $20.000 al comercio, se queda con $10.000 y rinde $10.000 (pestaña **Mis tarjetas**). No puede tocar tarjetas de otros ni las 80 viejas (`QR000001` a `QR000080`, que siguen funcionando con el sistema viejo).
 - **Fabricar (admin y revendedor):** crea los códigos, baja un PDF A4 con las tarjetas en tamaño real y graba la etiqueta NFC (desde la web, solo con Chrome en Android; en otros equipos copia el link para usar una app). Un revendedor puede tener hasta 50 tarjetas sin vender.
 - **Códigos nuevos:** `QR` + 4 dígitos de tarjeta + 3 de vendedor. `QR0001001` es la tarjeta 1 del vendedor 001; Lucas es el 000. Un número ya usado no se repite, aunque se borre la tarjeta.
 - **Formatos de tarjeta:** están en `public/card-formats.js`, en milímetros. El diseño va como imagen sin el QR en `public/formatos/`.

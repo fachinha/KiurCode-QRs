@@ -537,10 +537,10 @@
             <label>Contacto del cliente
               <input type="text" id="activateContact" maxlength="120" placeholder="Nombre y teléfono del dueño">
             </label>
-            <label>¿Cómo pagó?
+            <label>¿Cómo te pagó?
               <select id="activatePayment">
-                <option value="Transferencia a Kiur Code">Transferencia a Kiur Code</option>
-                <option value="Efectivo (lo entrego a Lucas)">Efectivo (lo entrego a Lucas)</option>
+                <option value="Efectivo">Efectivo</option>
+                <option value="Transferencia">Transferencia</option>
                 <option value="Otro">Otro</option>
               </select>
             </label>
@@ -557,7 +557,7 @@
           <div class="spreadsheet-scroll">
             <table class="sheet-table role-table">
               <thead>
-                <tr><th>Tarjeta</th><th>Comercio</th><th>Vendida</th><th>Escaneos</th><th>Comisión</th><th></th></tr>
+                <tr><th>Tarjeta</th><th>Comercio</th><th>Vendida</th><th>Escaneos</th><th>Pago a Lucas</th><th></th></tr>
               </thead>
               <tbody id="mineSalesBody"></tbody>
             </table>
@@ -632,7 +632,7 @@
       <div class="sheet-header-card">
         <div class="sheet-title-group">
           <h2>Revendedores</h2>
-          <p>Agregá a cada vendedor con su mail, dale tarjetas de stock y marcá las comisiones cuando las pagás.</p>
+          <p>Agregá a cada vendedor con su mail, dale tarjetas de stock y marcá cuando te pagan. Ellos le cobran al comercio y te pasan tu parte.</p>
         </div>
         <div class="kpi-row" id="resellerKpis"></div>
       </div>
@@ -685,7 +685,7 @@
           <div class="spreadsheet-scroll">
             <table class="sheet-table role-table">
               <thead>
-                <tr><th>Nombre</th><th>Stock</th><th>Vendidas</th><th>A pagar</th><th></th></tr>
+                <tr><th>Nombre</th><th>Stock</th><th>Vendidas</th><th>Te debe</th><th></th></tr>
               </thead>
               <tbody id="resellersBody"></tbody>
             </table>
@@ -694,7 +694,7 @@
           <div class="spreadsheet-scroll">
             <table class="sheet-table role-table">
               <thead>
-                <tr><th>Tarjeta</th><th>Comercio</th><th>Vendedor</th><th>Contacto · Pago</th><th>Comisión</th></tr>
+                <tr><th>Tarjeta</th><th>Comercio</th><th>Vendedor</th><th>Contacto · Pago</th><th>Tu parte</th></tr>
               </thead>
               <tbody id="resellerSalesBody"></tbody>
             </table>

@@ -12,6 +12,12 @@ function commissionPerCard() {
   return Number(STATE.settings.commissionPerCard || 10000);
 }
 
+// El vendedor le cobra al comercio, se queda con su comisión y le debe el resto a Lucas.
+// commission_paid_at guarda cuándo se saldó esa venta.
+function owedPerCard() {
+  return Number(STATE.settings.pricePerCard || 20000) - commissionPerCard();
+}
+
 function formatSoldDate(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -30,10 +36,10 @@ function kpiCard(label, value) {
   return `<div class="kpi-card"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-value">${escapeHtml(value)}</div></div>`;
 }
 
-function commissionPill(qr) {
+function settlementPill(qr) {
   if (!qr.sold_at) return '<span class="pill off">Sin vender</span>';
-  if (qr.commission_paid_at) return `<span class="pill paid">Pagada ${escapeHtml(formatSoldDate(qr.commission_paid_at))}</span>`;
-  return '<span class="pill unpaid">A cobrar</span>';
+  if (qr.commission_paid_at) return `<span class="pill paid">Rendida ${escapeHtml(formatSoldDate(qr.commission_paid_at))}</span>`;
+  return '<span class="pill unpaid">Falta rendir</span>';
 }
 
 // Convierte "QR000081-QR000085, QR000090" en la lista de claves.
@@ -75,7 +81,6 @@ function renderResellerView() {
   const sold = STATE.qrs.filter(q => q.sold_at);
   const stock = STATE.qrs.filter(q => !q.sold_at && !q.url);
   const unpaid = sold.filter(q => !q.commission_paid_at);
-  const paid = sold.filter(q => q.commission_paid_at);
 
   const hello = document.getElementById('mineHello');
   if (hello) hello.textContent = STATE.me.name ? `Hola, ${STATE.me.name}` : 'Mis tarjetas';
@@ -86,8 +91,8 @@ function renderResellerView() {
   document.getElementById('mineKpis').innerHTML = [
     kpiCard('Tarjetas sin vender', stock.length),
     kpiCard('Vendidas', sold.length),
-    kpiCard('Comisión a cobrar', money(unpaid.length * commissionPerCard())),
-    kpiCard('Comisión cobrada', money(paid.length * commissionPerCard()))
+    kpiCard('Le debés a Lucas', money(unpaid.length * owedPerCard())),
+    kpiCard('Tu ganancia', money(sold.length * commissionPerCard()))
   ].join('');
 
   const select = document.getElementById('activateKey');
@@ -115,7 +120,7 @@ function renderResellerView() {
         <td>${escapeHtml(qr.place)}</td>
         <td>${escapeHtml(formatSoldDate(qr.sold_at))}</td>
         <td>${(hitCounts[qr.key] || 0).toLocaleString('es-AR')}</td>
-        <td>${commissionPill(qr)}</td>
+        <td>${settlementPill(qr)}</td>
         <td><button type="button" class="btn" data-edit-key="${escapeHtml(qr.key)}" style="padding:5px 10px; font-size:12px;">Editar</button></td>
       </tr>`).join('');
 
@@ -220,7 +225,7 @@ function renderAdminResellersView() {
   document.getElementById('resellerKpis').innerHTML = [
     kpiCard('Revendedores activos', activeUsers.length),
     kpiCard('Ventas de revendedores', resellerSales.length),
-    kpiCard('Comisiones a pagar', money(unpaid.length * commissionPerCard())),
+    kpiCard('Te deben', money(unpaid.length * owedPerCard())),
     kpiCard('Tarjetas libres sin asignar', STATE.qrs.filter(q => !q.url && !q.reseller_email && Number(q.legacy) !== 1).length)
   ].join('');
 
@@ -243,9 +248,9 @@ function renderAdminResellersView() {
         <td><strong>${escapeHtml(u.name || '')}</strong> <span class="key-badge">${escapeHtml(u.vendor_code || '')}</span><br><span class="role-muted">${escapeHtml(u.email)}</span></td>
         <td>${stock}</td>
         <td>${Number(u.sold || 0)}</td>
-        <td>${Number(u.unpaid || 0) > 0 ? `<span class="pill unpaid">${money(Number(u.unpaid) * commissionPerCard())}</span>` : '<span class="pill off">$0</span>'}</td>
+        <td>${Number(u.unpaid || 0) > 0 ? `<span class="pill unpaid">${money(Number(u.unpaid) * owedPerCard())}</span>` : '<span class="pill off">$0</span>'}</td>
         <td style="white-space:nowrap;">
-          ${Number(u.unpaid || 0) > 0 ? `<button type="button" class="btn" data-pay="${escapeHtml(u.email)}" style="padding:5px 10px; font-size:12px;">Marcar pagado</button>` : ''}
+          ${Number(u.unpaid || 0) > 0 ? `<button type="button" class="btn" data-pay="${escapeHtml(u.email)}" style="padding:5px 10px; font-size:12px;">Ya me pagó</button>` : ''}
           ${active ? `<button type="button" class="btn" data-invite="${escapeHtml(u.email)}" style="padding:5px 10px; font-size:12px;">Invitar</button>` : ''}
           <button type="button" class="btn" data-toggle-user="${escapeHtml(u.email)}" data-active="${active ? 1 : 0}" style="padding:5px 10px; font-size:12px;">${active ? 'Pausar' : 'Reactivar'}</button>
         </td>
@@ -264,7 +269,7 @@ function renderAdminResellersView() {
         <td>${escapeHtml(qr.place)}</td>
         <td>${escapeHtml(userName(qr.reseller_email))}</td>
         <td>${escapeHtml(qr.client_contact || '—')}<br><span class="role-muted">${escapeHtml(qr.payment_method || '')}</span></td>
-        <td>${commissionPill(qr)}</td>
+        <td>${settlementPill(qr)}</td>
       </tr>`).join('');
 }
 
@@ -276,7 +281,7 @@ function showInvite(user) {
     `2. Poné este mail: ${user.email}. Te llega un código, lo escribís y listo.`,
     '3. En «Fabricar» creás tus tarjetas, las imprimís y les pegás la etiqueta NFC.',
     '',
-    `Cada una se vende a ${money(STATE.settings.pricePerCard || 20000)} y ${money(commissionPerCard())} son tu comisión.`,
+    `Cada una se vende a ${money(STATE.settings.pricePerCard || 20000)}. Cobrás vos: te quedás con ${money(commissionPerCard())} y me pasás ${money(owedPerCard())}.`,
     `Tu número de vendedor es ${user.vendor_code}.`
   ].join('\n').replace('Hola !', 'Hola!');
   document.getElementById('inviteText').value = text;
@@ -359,8 +364,8 @@ function setupAdminResellerEvents() {
     if (payBtn) {
       const email = payBtn.getAttribute('data-pay');
       const keys = STATE.qrs.filter(q => q.reseller_email === email && q.sold_at && !q.commission_paid_at).map(q => q.key);
-      const total = money(keys.length * commissionPerCard());
-      if (!window.confirm(`¿Marcar como pagadas ${keys.length} comisiones (${total}) de ${userName(email)}?`)) return;
+      const total = money(keys.length * owedPerCard());
+      if (!window.confirm(`¿${userName(email)} ya te pagó ${total} por ${keys.length} ${keys.length === 1 ? 'venta' : 'ventas'}?`)) return;
       const res = await api('/api/qrs', { method: 'POST', body: JSON.stringify({ action: 'commission', keys, paid: true }) });
       const data = await res.json().catch(() => ({}));
       if (data.ok) await fetchAndRenderAll();
