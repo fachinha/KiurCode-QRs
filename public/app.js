@@ -488,7 +488,7 @@ ${readOnly ? '' : `          <button type="button" class="btn btn-icon" data-act
         size: 76,
         level: 'M',
         background: '#FFFFFF',
-        foreground: '#111827'
+        foreground: '#09090B'
       });
     }
   });
@@ -1035,10 +1035,10 @@ function updateAnalyticsDashboard() {
         datasets: [{
           label: 'Hits',
           data: dailyValues,
-          borderColor: '#7FA231',
-          backgroundColor: 'rgba(155, 202, 52, 0.2)',
+          borderColor: '#E52B2B',
+          backgroundColor: 'rgba(229, 43, 43, 0.12)',
           borderWidth: 2.5,
-          pointBackgroundColor: '#5F7D1F',
+          pointBackgroundColor: '#CC2222',
           pointRadius: 3,
           tension: 0.32,
           fill: true
@@ -1079,7 +1079,7 @@ function updateAnalyticsDashboard() {
         datasets: [{
           label: 'Hits',
           data: rankingArray.map(item => item.hits),
-          backgroundColor: '#7FA231',
+          backgroundColor: '#E52B2B',
           borderRadius: 6
         }]
       },
@@ -1126,7 +1126,7 @@ function updateAnalyticsDashboard() {
         <td class="mono" style="font-weight:700;">${escapeHtml(item.key)}</td>
         <td style="font-weight:600;">${escapeHtml(item.place)}</td>
         <td class="mono" style="font-size:12px; color:var(--text-secondary); max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-          ${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener" style="color:var(--kc-green-base); text-decoration:none;">${escapeHtml(item.url)}</a>` : '<span style="color:#94A3B8;">Sin link asignado</span>'}
+          ${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener" style="color:var(--brand-hover); text-decoration:none;">${escapeHtml(item.url)}</a>` : '<span style="color:#A1A1AA;">Sin link asignado</span>'}
         </td>
         <td style="font-weight:800; font-size:15px;">${item.hits.toLocaleString('es-AR')}</td>
         <td>${escapeHtml(item.lastHit)}</td>
@@ -1199,7 +1199,7 @@ function renderPrintableGridAndSnippet() {
     }
   </script>
 </head>
-<body style="background:#0F1419; color:#fff; font-family:sans-serif; text-align:center; padding-top:20vh;">
+<body style="background:#09090B; color:#fff; font-family:sans-serif; text-align:center; padding-top:20vh;">
 </body>
 </html>`;
     snippetEl.textContent = snippet;
@@ -1227,7 +1227,7 @@ function renderPrintableGridAndSnippet() {
         size: 140,
         level: 'H',
         background: '#FFFFFF',
-        foreground: '#111827'
+        foreground: '#09090B'
       });
     }
   });
@@ -1260,7 +1260,7 @@ function openQrModal(key) {
     size: 520,
     level: 'H',
     background: '#FFFFFF',
-    foreground: '#0F1419'
+    foreground: '#09090B'
   });
 
   ctx.fillStyle = '#FFFFFF';
@@ -1269,13 +1269,13 @@ function openQrModal(key) {
   ctx.drawImage(tempCanvas, 40, 30, 520, 520);
 
   // Draw code label at the bottom so physical stickers are always identifiable
-  ctx.fillStyle = '#0F1419';
+  ctx.fillStyle = '#09090B';
   ctx.font = 'bold 34px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.fillText(qr.key, canvas.width / 2, 600);
 
   if (qr.place) {
-    ctx.fillStyle = '#4B5563';
+    ctx.fillStyle = '#52525B';
     ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(qr.place.slice(0, 32), canvas.width / 2, 642);
   }

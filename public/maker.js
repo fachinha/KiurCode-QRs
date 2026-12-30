@@ -42,10 +42,10 @@ async function drawCard(format, key) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (format.background) ctx.drawImage(await loadImage(format.background), 0, 0, canvas.width, canvas.height);
 
-  await Promise.all(['700 40px Outfit', '600 40px Outfit', '700 40px "JetBrains Mono"'].map(f => document.fonts.load(f).catch(() => {})));
-  ctx.fillStyle = '#0F1419';
+  await Promise.all(['700 40px "Plus Jakarta Sans"', '600 40px "Plus Jakarta Sans"', '700 40px "JetBrains Mono"'].map(f => document.fonts.load(f).catch(() => {})));
+  ctx.fillStyle = '#09090B';
   for (const t of format.texts || []) {
-    ctx.font = `${t.bold ? 700 : 600} ${mm(t.size)}px Outfit, sans-serif`;
+    ctx.font = `${t.bold ? 700 : 600} ${mm(t.size)}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = t.center ? 'center' : 'left';
     ctx.fillText(t.text, mm(t.x), mm(t.y));
   }
@@ -58,7 +58,7 @@ async function drawCard(format, key) {
   new QRious({ element: qrCanvas, value: urlOfCard(key), size, level: 'M', background: '#FFFFFF', foreground: '#000000' });
   ctx.drawImage(qrCanvas, mm(format.qr.x), mm(format.qr.y));
 
-  ctx.fillStyle = '#0F1419';
+  ctx.fillStyle = '#09090B';
   ctx.font = `700 ${mm(format.code.size)}px "JetBrains Mono", monospace`;
   ctx.textAlign = 'center';
   ctx.fillText(key, mm(format.code.x), mm(format.code.y));
