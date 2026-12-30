@@ -235,6 +235,21 @@
           </button>
         </div>
 
+        <!-- Link de reseñas de Google -->
+        <form id="reviewToolForm" class="review-tool" autocomplete="off">
+          <label for="reviewToolInput">Link de reseñas de Google</label>
+          <div class="review-tool-row">
+            <input type="text" id="reviewToolInput" class="base-page-input" maxlength="3000" placeholder="Pegá el link del local en Google Maps (Compartir > Copiar link)" required>
+            <button type="submit" class="btn">Armar link</button>
+          </div>
+          <div class="review-tool-row" id="reviewToolResult" hidden>
+            <input type="text" id="reviewToolUrl" class="base-page-input" aria-label="Link de reseñas armado" readonly>
+            <a class="btn" id="reviewToolTest" href="#" target="_blank" rel="noopener">Probar</a>
+            <button type="button" class="btn" id="reviewToolCopy">Copiar</button>
+          </div>
+          <p class="role-form-msg" id="reviewToolMsg" role="status"></p>
+        </form>
+
         <!-- Search & Filter Pills -->
         <div class="sheet-toolbar">
           <div class="search-box">
@@ -532,8 +547,10 @@
               <input type="text" id="activatePlace" maxlength="120" placeholder="Ej: Pollería Belgrano" required>
             </label>
             <label>Link de destino
-              <input type="url" id="activateUrl" maxlength="600" placeholder="https://g.page/r/... (reseña de Google, WhatsApp, Instagram)" required>
+              <input type="text" inputmode="url" id="activateUrl" maxlength="3000" placeholder="Pegá el link de Google Maps, WhatsApp o Instagram" required>
             </label>
+            <p class="role-muted">Para reseñas de Google: buscá el local en Maps, tocá Compartir, copiá el link y pegalo arriba. El link de reseñas se arma solo.</p>
+            <button type="button" class="btn" id="btnFindOnMaps">Buscar el local en Google Maps</button>
             <label>Contacto del cliente
               <input type="text" id="activateContact" maxlength="120" placeholder="Nombre y teléfono del dueño">
             </label>
@@ -850,5 +867,6 @@
   <script src="/app.js"></script>
   <script src="/roles.js"></script>
   <script src="/maker.js"></script>
+  <script src="/reviews.js"></script>
 </body>
 </html>

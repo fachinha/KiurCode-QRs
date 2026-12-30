@@ -183,6 +183,12 @@ function setupResellerEvents() {
     e.preventDefault();
     const key = select.value;
     if (!key) return;
+    try {
+      await convertActivationLink();
+    } catch (err) {
+      setFormMsg('activateMsg', err.message, 'error');
+      return;
+    }
     const payload = {
       key,
       place: document.getElementById('activatePlace').value.trim(),
