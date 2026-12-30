@@ -14,3 +14,12 @@ export function isLegacyKey(key, legacyMax = LEGACY_MAX_NUMBER) {
   const n = qrNumber(key);
   return n === null || n <= legacyMax;
 }
+
+// Códigos nuevos: QR + 4 dígitos de tarjeta + 3 dígitos de vendedor.
+// QR0001001 = tarjeta 1 del vendedor 001. Lucas es el 000.
+export const ADMIN_VENDOR_CODE = '000';
+export const MAX_CARD_NUMBER = 9999;
+
+export function buildCardKey(cardNumber, vendorCode) {
+  return 'QR' + String(cardNumber).padStart(4, '0') + vendorCode;
+}

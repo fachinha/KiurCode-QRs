@@ -44,7 +44,12 @@ function parseKeyList(raw) {
     if (range) {
       const from = parseInt(range[1], 10);
       const to = parseInt(range[2], 10);
-      if (to >= from && to - from < 200) {
+      if (range[1].length === 7 && range[2].length === 7) {
+        // Código nuevo: el rango avanza por número de tarjeta, dentro del mismo vendedor.
+        if (from % 1000 === to % 1000 && to >= from && (to - from) / 1000 < 200) {
+          for (let n = from; n <= to; n += 1000) keys.push('QR' + String(n).padStart(7, '0'));
+        }
+      } else if (to >= from && to - from < 200) {
         for (let n = from; n <= to; n++) keys.push('QR' + String(n).padStart(6, '0'));
       }
     } else {
@@ -58,6 +63,7 @@ function renderRoleViews() {
   if (!STATE.me) return;
   if (STATE.me.role === 'reseller') renderResellerView();
   if (STATE.me.role === 'admin') renderAdminResellersView();
+  renderMakerView();
 }
 
 // --------------------------------------------------------------------------
@@ -115,7 +121,7 @@ function renderResellerView() {
 
   document.getElementById('mineStockList').textContent = stock.length
     ? stock.map(q => q.key).join(', ')
-    : 'No te quedan tarjetas. Pedile más a Lucas.';
+    : 'No te quedan tarjetas. Creá más en «Fabricar».';
 }
 
 function fillActivationForm(key) {
@@ -234,12 +240,13 @@ function renderAdminResellersView() {
       const active = Number(u.active) === 1;
       return `
       <tr>
-        <td><strong>${escapeHtml(u.name || '')}</strong><br><span class="role-muted">${escapeHtml(u.email)}</span></td>
+        <td><strong>${escapeHtml(u.name || '')}</strong> <span class="key-badge">${escapeHtml(u.vendor_code || '')}</span><br><span class="role-muted">${escapeHtml(u.email)}</span></td>
         <td>${stock}</td>
         <td>${Number(u.sold || 0)}</td>
         <td>${Number(u.unpaid || 0) > 0 ? `<span class="pill unpaid">${money(Number(u.unpaid) * commissionPerCard())}</span>` : '<span class="pill off">$0</span>'}</td>
         <td style="white-space:nowrap;">
           ${Number(u.unpaid || 0) > 0 ? `<button type="button" class="btn" data-pay="${escapeHtml(u.email)}" style="padding:5px 10px; font-size:12px;">Marcar pagado</button>` : ''}
+          ${active ? `<button type="button" class="btn" data-invite="${escapeHtml(u.email)}" style="padding:5px 10px; font-size:12px;">Invitar</button>` : ''}
           <button type="button" class="btn" data-toggle-user="${escapeHtml(u.email)}" data-active="${active ? 1 : 0}" style="padding:5px 10px; font-size:12px;">${active ? 'Pausar' : 'Reactivar'}</button>
         </td>
       </tr>`;
@@ -261,6 +268,22 @@ function renderAdminResellersView() {
       </tr>`).join('');
 }
 
+function showInvite(user) {
+  const text = [
+    `Hola ${user.name || ''}! Ya podés vender tarjetas Kiur Code.`,
+    '',
+    `1. Entrá a ${KiurCards.cardBase(STATE.settings.basePage)}panel/`,
+    `2. Poné este mail: ${user.email}. Te llega un código, lo escribís y listo.`,
+    '3. En «Fabricar» creás tus tarjetas, las imprimís y les pegás la etiqueta NFC.',
+    '',
+    `Cada una se vende a ${money(STATE.settings.pricePerCard || 20000)} y ${money(commissionPerCard())} son tu comisión.`,
+    `Tu número de vendedor es ${user.vendor_code}.`
+  ].join('\n').replace('Hola !', 'Hola!');
+  document.getElementById('inviteText').value = text;
+  document.getElementById('btnWhatsappInvite').href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  document.getElementById('inviteBox').hidden = false;
+}
+
 function setupAdminResellerEvents() {
   const addForm = document.getElementById('addResellerForm');
   if (!addForm) return;
@@ -276,9 +299,21 @@ function setupAdminResellerEvents() {
       if (!data.ok) throw new Error(data.error || 'No se pudo agregar.');
       addForm.reset();
       await fetchAndRenderAll();
-      setFormMsg('addResellerMsg', `${name} agregado. Sumá ${data.user.email} en Cloudflare Access.`, 'ok');
+      setFormMsg('addResellerMsg', `${name} es el vendedor ${data.user.vendor_code}. Antes de mandarle la invitación, sumá ${data.user.email} en Cloudflare Access.`, 'ok');
+      showInvite(data.user);
     } catch (err) {
       setFormMsg('addResellerMsg', err.message, 'error');
+    }
+  });
+
+  document.getElementById('btnCopyInvite').addEventListener('click', async () => {
+    const box = document.getElementById('inviteText');
+    try {
+      await navigator.clipboard.writeText(box.value);
+      setFormMsg('addResellerMsg', 'Invitación copiada.', 'ok');
+    } catch (e) {
+      box.select();
+      setFormMsg('addResellerMsg', 'No se pudo copiar sola: el texto quedó seleccionado para que lo copies.', 'error');
     }
   });
 
@@ -310,6 +345,16 @@ function setupAdminResellerEvents() {
   document.getElementById('resellersBody').addEventListener('click', async (e) => {
     const payBtn = e.target.closest('[data-pay]');
     const toggleBtn = e.target.closest('[data-toggle-user]');
+    const inviteBtn = e.target.closest('[data-invite]');
+
+    if (inviteBtn) {
+      const user = STATE.users.find(u => u.email === inviteBtn.getAttribute('data-invite'));
+      if (user) {
+        setFormMsg('addResellerMsg', '');
+        showInvite(user);
+        document.getElementById('inviteBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
 
     if (payBtn) {
       const email = payBtn.getAttribute('data-pay');

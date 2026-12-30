@@ -13,6 +13,7 @@
   <!-- Chart.js & QRious (Instant client-side QR Canvas Generator) -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrious@4.0.2/dist/qrious.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" defer></script>
 
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -79,6 +80,15 @@
           </svg>
           <span>Mis tarjetas</span>
           <span class="tab-count" id="navMineCount">0</span>
+        </button>
+
+        <button type="button" class="nav-tab" data-view="make">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="12" y1="8" x2="12" y2="16"></line>
+            <line x1="8" y1="12" x2="16" y2="12"></line>
+          </svg>
+          <span>Fabricar</span>
         </button>
 
         <button type="button" class="nav-tab admin-only" data-view="resellers">
@@ -203,8 +213,8 @@
 
         <!-- QR nuevos: aviso si la base todavía apunta al sistema viejo -->
         <div class="legacy-notice warn" id="newBaseWarning" data-only-group="nuevos" hidden>
-          <strong>La base de los QR nuevos todavía apunta a GitHub.</strong>
-          <span>Así irían al sistema viejo y no se podrían manejar desde acá. Antes de imprimir, tocá «Usar dominio actual de Cloudflare».</span>
+          <strong>La base guardada todavía es la de GitHub.</strong>
+          <span>Los QR nuevos la ignoran y salen con kiurcode-qrs.pages.dev, para que no vayan al sistema viejo.</span>
         </div>
 
         <!-- Base Page Config Row (Like Row 1 in Config sheet) -->
@@ -559,6 +569,63 @@
     </section>
 
     <!-- ==================================================================
+         VIEW: FABRICAR TARJETAS (ADMIN Y REVENDEDOR)
+         ================================================================== -->
+    <section class="view-section" id="view-make">
+      <div class="sheet-header-card">
+        <div class="sheet-title-group">
+          <h2>Fabricar tarjetas</h2>
+          <p>Cuatro pasos: creá los códigos, imprimí el PDF, grabá la etiqueta NFC y pegala. Después, cuando la vendés, la activás. Tu número de vendedor es <strong id="makerVendorCode">—</strong> y va al final de cada código.</p>
+        </div>
+      </div>
+
+      <div class="role-grid">
+        <div class="role-card">
+          <h3>1. Crear los códigos</h3>
+          <form id="makeForm" class="role-form" autocomplete="off">
+            <label class="admin-only">Para quién
+              <select id="makeFor"></select>
+            </label>
+            <label>Cuántas tarjetas
+              <input type="number" id="makeCount" min="1" max="50" step="1" value="4" inputmode="numeric" required>
+            </label>
+            <div class="role-form-actions">
+              <button type="submit" class="btn-live-cta" id="btnMake">Crear tarjetas</button>
+            </div>
+            <p class="role-form-msg" id="makeMsg" role="status"></p>
+          </form>
+
+          <h3 style="margin-top:22px;">2. Imprimir</h3>
+          <div class="role-form">
+            <label>Formato
+              <select id="makerFormat"></select>
+            </label>
+            <p class="maker-draft" id="makerDraftNote" hidden>Formato de prueba: sirve para probar el QR y las medidas, no para vender.</p>
+            <div class="maker-preview" id="makerPreview" aria-label="Vista previa de la tarjeta"></div>
+            <p class="role-muted" id="makerSelInfo"></p>
+            <div class="role-form-actions">
+              <button type="button" class="btn-live-cta" id="btnMakerPdf" disabled>Bajar PDF para imprimir</button>
+            </div>
+            <p class="role-form-msg" id="printMsg" role="status"></p>
+          </div>
+        </div>
+
+        <div class="role-card">
+          <h3>Tarjetas sin vender</h3>
+          <button type="button" class="btn" id="btnSelectUnprinted">Elegir las que faltan imprimir</button>
+          <div class="maker-list" id="makerList"></div>
+
+          <h3 style="margin-top:22px;">3. Grabar y pegar la etiqueta NFC</h3>
+          <p class="role-muted">Tocá «Grabar NFC» al lado del código que imprimiste y apoyá la etiqueta atrás del celular. <span id="makerNfcHint"></span></p>
+          <p class="role-form-msg" id="nfcMsg" role="status"></p>
+
+          <h3 style="margin-top:22px;">4. Probar</h3>
+          <p class="role-muted">Escaneá el QR y acercá el celular a la etiqueta: los dos tienen que mostrar el mismo código. Al venderla, completá los datos del comercio y queda funcionando.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
          VIEW 5: REVENDEDORES (ADMIN)
          ================================================================== -->
     <section class="view-section admin-only" id="view-resellers">
@@ -585,15 +652,25 @@
             </div>
             <p class="role-muted">Acordate de sumar ese mail también en Cloudflare Access, si no, no va a poder iniciar sesión.</p>
             <p class="role-form-msg" id="addResellerMsg" role="status"></p>
+            <div id="inviteBox" hidden>
+              <label>Invitación para mandarle
+                <textarea id="inviteText" rows="7" readonly></textarea>
+              </label>
+              <div class="role-form-actions">
+                <button type="button" class="btn" id="btnCopyInvite">Copiar</button>
+                <a class="btn-live-cta" id="btnWhatsappInvite" target="_blank" rel="noopener">Mandar por WhatsApp</a>
+              </div>
+            </div>
           </form>
 
-          <h3 style="margin-top:22px;">Darle tarjetas</h3>
+          <h3 style="margin-top:22px;">Darle tarjetas de mi stock</h3>
+          <p class="role-muted">Conservan tu número (000). Para que lleven el número del vendedor, creálas en «Fabricar».</p>
           <form id="assignForm" class="role-form" autocomplete="off">
             <label>Revendedor
               <select id="assignReseller" required></select>
             </label>
             <label>Tarjetas (una lista o un rango)
-              <input type="text" id="assignKeys" placeholder="QR000081-QR000085 o QR000090, QR000091" required>
+              <input type="text" id="assignKeys" placeholder="QR0001000-QR0005000 o QR0009000" required>
             </label>
             <div class="role-form-actions">
               <button type="button" class="btn" id="btnAssignNextFree">Usar las próximas 5 libres</button>
@@ -769,7 +846,9 @@
   </div>
 
   <script src="/hits-import.js"></script>
+  <script src="/card-formats.js"></script>
   <script src="/app.js"></script>
   <script src="/roles.js"></script>
+  <script src="/maker.js"></script>
 </body>
 </html>

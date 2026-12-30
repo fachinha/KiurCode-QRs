@@ -57,7 +57,7 @@ const SOFI = 'sofi@test.com';
 const JUAN = 'juan@test.com';
 
 await t('sin login la API responde 401', async () => {
-  for (const [m, p, body] of [['GET', '/api/data'], ['PUT', '/api/qrs', { key: 'QR000081', url: 'https://x.com' }], ['POST', '/api/qrs', { action: 'batch' }], ['PUT', '/api/settings', { basePage: 'x' }], ['GET', '/api/users'], ['DELETE', '/api/qrs?key=QR000001', {}]]) {
+  for (const [m, p, body] of [['GET', '/api/data'], ['PUT', '/api/qrs', { key: 'QR0001000', url: 'https://x.com' }], ['POST', '/api/qrs', { action: 'batch' }], ['PUT', '/api/settings', { basePage: 'x' }], ['GET', '/api/users'], ['DELETE', '/api/qrs?key=QR000001', {}]]) {
     const r = await call(m, p, { body });
     assert.equal(r.status, 401, m + ' ' + p);
   }
@@ -104,7 +104,7 @@ await t('escritura sin JSON se rechaza (415)', async () => {
 
 await t('admin crea 10 tarjetas nuevas y 2 revendedores', async () => {
   const b = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'batch', count: 10 } });
-  assert.equal(b.json.created[0].key, 'QR000081');
+  assert.equal(b.json.created[0].key, 'QR0001000');
   assert.equal((await call('POST', '/api/users', { as: ADMIN, body: { email: 'Sofi@Test.com', name: 'Sofi' } })).json.ok, true);
   assert.equal((await call('POST', '/api/users', { as: ADMIN, body: { email: JUAN, name: 'Juan' } })).json.ok, true);
   const bad = await call('POST', '/api/users', { as: ADMIN, body: { email: 'no-es-mail', name: 'x' } });
@@ -112,19 +112,19 @@ await t('admin crea 10 tarjetas nuevas y 2 revendedores', async () => {
 });
 
 await t('asignar: no deja dar tarjetas viejas ni a alguien que no existe', async () => {
-  const r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000081', 'QR000082', 'QR000083', 'QR000005', 'QR999999'], reseller_email: SOFI } });
-  assert.deepEqual(r.json.assigned, ['QR000081', 'QR000082', 'QR000083']);
+  const r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR0001000', 'QR0002000', 'QR0003000', 'QR000005', 'QR999999'], reseller_email: SOFI } });
+  assert.deepEqual(r.json.assigned, ['QR0001000', 'QR0002000', 'QR0003000']);
   assert.equal(r.json.skipped.length, 2);
-  const r2 = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000084'], reseller_email: JUAN } });
-  assert.deepEqual(r2.json.assigned, ['QR000084']);
-  const r3 = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000085'], reseller_email: 'nadie@test.com' } });
+  const r2 = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR0004000'], reseller_email: JUAN } });
+  assert.deepEqual(r2.json.assigned, ['QR0004000']);
+  const r3 = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR0005000'], reseller_email: 'nadie@test.com' } });
   assert.equal(r3.status, 400);
 });
 
 await t('revendedora ve solo sus 3 tarjetas, sin datos de otros ni lista de usuarios', async () => {
   const r = await call('GET', '/api/data', { as: SOFI });
   assert.equal(r.json.me.role, 'reseller');
-  assert.deepEqual(r.json.qrs.map(q => q.key), ['QR000081', 'QR000082', 'QR000083']);
+  assert.deepEqual(r.json.qrs.map(q => q.key), ['QR0001000', 'QR0002000', 'QR0003000']);
   assert.equal(r.json.users, undefined);
   assert.deepEqual(Object.keys(r.json.settings).sort(), ['basePage', 'commissionPerCard', 'pricePerCard']);
   assert.equal(r.json.hits.length, 0);
@@ -133,10 +133,10 @@ await t('revendedora ve solo sus 3 tarjetas, sin datos de otros ni lista de usua
 await t('revendedora no puede hacer cosas de admin (403)', async () => {
   for (const [m, p, body] of [
     ['POST', '/api/qrs', { action: 'batch' }],
-    ['POST', '/api/qrs', { action: 'assign', keys: ['QR000085'], reseller_email: SOFI }],
-    ['POST', '/api/qrs', { action: 'commission', keys: ['QR000081'] }],
+    ['POST', '/api/qrs', { action: 'assign', keys: ['QR0005000'], reseller_email: SOFI }],
+    ['POST', '/api/qrs', { action: 'commission', keys: ['QR0001000'] }],
     ['POST', '/api/qrs', { action: 'reset_seed', confirm: 'BORRAR' }],
-    ['DELETE', '/api/qrs?key=QR000081', {}],
+    ['DELETE', '/api/qrs?key=QR0001000', {}],
     ['DELETE', '/api/hits?id=1', {}],
     ['PUT', '/api/settings', { basePage: 'https://malo.com/' }],
     ['GET', '/api/users'],
@@ -148,30 +148,30 @@ await t('revendedora no puede hacer cosas de admin (403)', async () => {
 });
 
 await t('revendedora no puede tocar tarjetas ajenas ni viejas', async () => {
-  assert.equal((await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR000084', url: 'https://x.com', place: 'X' } })).status, 403);
+  assert.equal((await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR0004000', url: 'https://x.com', place: 'X' } })).status, 403);
   assert.equal((await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR000010', url: 'https://x.com', place: 'X' } })).status, 403);
-  assert.equal((await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR000085', url: 'https://x.com', place: 'X' } })).status, 403);
+  assert.equal((await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR0005000', url: 'https://x.com', place: 'X' } })).status, 403);
 });
 
 await t('tarjeta sin activar: el público ve la página pública, no el panel', async () => {
-  const r = await call('GET', '/r/QR000081');
+  const r = await call('GET', '/r/QR0001000');
   assert.equal(r.status, 302);
-  assert.equal(r.location, base + '/sin-activar.html?k=QR000081&status=unassigned');
+  assert.equal(r.location, base + '/sin-activar.html?k=QR0001000&status=unassigned');
   const r2 = await call('GET', '/?k=QR777777');
   assert.equal(r2.location, base + '/sin-activar.html?k=QR777777&status=notfound');
 });
 
 await t('tarjeta sin activar escaneada por la revendedora logueada: va al panel', async () => {
-  const r = await call('GET', '/r/QR000081', { cookie: await token(SOFI) });
-  assert.equal(r.location, base + '/panel/?scanned=QR000081&status=unassigned');
+  const r = await call('GET', '/r/QR0001000', { cookie: await token(SOFI) });
+  assert.equal(r.location, base + '/panel/?scanned=QR0001000&status=unassigned');
 });
 
 await t('revendedora activa: valida datos y registra la venta', async () => {
-  const noPlace = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR000081', url: 'https://g.page/r/abc' } });
+  const noPlace = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR0001000', url: 'https://g.page/r/abc' } });
   assert.equal(noPlace.status, 400);
-  const badUrl = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR000081', url: 'javascript:alert(1)', place: 'Pollería' } });
+  const badUrl = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR0001000', url: 'javascript:alert(1)', place: 'Pollería' } });
   assert.equal(badUrl.status, 400);
-  const ok = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR000081', url: 'https://g.page/r/abc', place: 'Pollería Belgrano', client_contact: 'Ana 294', payment_method: 'Transferencia a Kiur Code', reseller_email: 'otro@test.com', legacy: 1 } });
+  const ok = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR0001000', url: 'https://g.page/r/abc', place: 'Pollería Belgrano', client_contact: 'Ana 294', payment_method: 'Transferencia a Kiur Code', reseller_email: 'otro@test.com', legacy: 1 } });
   assert.equal(ok.status, 200);
   assert.ok(ok.json.qr.sold_at);
   assert.equal(ok.json.qr.reseller_email, SOFI);
@@ -179,7 +179,7 @@ await t('revendedora activa: valida datos y registra la venta', async () => {
 });
 
 await t('la tarjeta activada redirige con 302 y anota el escaneo', async () => {
-  const r = await call('GET', '/r/QR000081');
+  const r = await call('GET', '/r/QR0001000');
   assert.equal(r.status, 302);
   assert.equal(r.location, 'https://g.page/r/abc');
   const d = await call('GET', '/api/data', { as: SOFI });
@@ -187,9 +187,9 @@ await t('la tarjeta activada redirige con 302 y anota el escaneo', async () => {
 });
 
 await t('corregir el link no cambia la fecha de venta', async () => {
-  const before = (await call('GET', '/api/data', { as: SOFI })).json.qrs.find(q => q.key === 'QR000081').sold_at;
+  const before = (await call('GET', '/api/data', { as: SOFI })).json.qrs.find(q => q.key === 'QR0001000').sold_at;
   await new Promise(r => setTimeout(r, 5));
-  const r = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR000081', url: 'https://wa.me/5492940000000', place: 'Pollería Belgrano' } });
+  const r = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR0001000', url: 'https://wa.me/5492940000000', place: 'Pollería Belgrano' } });
   assert.equal(r.json.qr.sold_at, before);
 });
 
@@ -199,23 +199,23 @@ await t('admin ve la venta, la comisión a pagar y la marca pagada', async () =>
   assert.equal(Number(sofi.assigned), 3);
   assert.equal(Number(sofi.sold), 1);
   assert.equal(Number(sofi.unpaid), 1);
-  const pay = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'commission', keys: ['QR000081', 'QR000082'], paid: true } });
-  assert.deepEqual(pay.json.updated, ['QR000081']);
+  const pay = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'commission', keys: ['QR0001000', 'QR0002000'], paid: true } });
+  assert.deepEqual(pay.json.updated, ['QR0001000']);
   d = await call('GET', '/api/data', { as: ADMIN });
   assert.equal(Number(d.json.users.find(u => u.email === SOFI).unpaid), 0);
 });
 
 await t('una tarjeta vendida no se puede reasignar', async () => {
-  const r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000081'], reseller_email: JUAN } });
+  const r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR0001000'], reseller_email: JUAN } });
   assert.equal(r.json.assigned.length, 0);
 });
 
 await t('tarjeta pausada por el admin muestra la página de pausada', async () => {
-  await call('PUT', '/api/qrs', { as: ADMIN, body: { key: 'QR000081', url: 'https://wa.me/5492940000000', place: 'Pollería Belgrano', active: 0 } });
-  const r = await call('GET', '/r/QR000081');
-  assert.equal(r.location, base + '/sin-activar.html?k=QR000081&status=paused');
+  await call('PUT', '/api/qrs', { as: ADMIN, body: { key: 'QR0001000', url: 'https://wa.me/5492940000000', place: 'Pollería Belgrano', active: 0 } });
+  const r = await call('GET', '/r/QR0001000');
+  assert.equal(r.location, base + '/sin-activar.html?k=QR0001000&status=paused');
   const adminView = await call('GET', '/api/data', { as: ADMIN });
-  assert.equal(adminView.json.qrs.find(q => q.key === 'QR000081').reseller_email, SOFI);
+  assert.equal(adminView.json.qrs.find(q => q.key === 'QR0001000').reseller_email, SOFI);
 });
 
 await t('revendedor pausado no entra más', async () => {
@@ -224,12 +224,12 @@ await t('revendedor pausado no entra más', async () => {
 });
 
 await t('admin pasa una tarjeta de un vendedor a su stock y a otro', async () => {
-  let r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000083'], reseller_email: '' } });
-  assert.deepEqual(r.json.assigned, ['QR000083']);
+  let r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR0003000'], reseller_email: '' } });
+  assert.deepEqual(r.json.assigned, ['QR0003000']);
   let d = await call('GET', '/api/data', { as: ADMIN });
-  assert.equal(d.json.qrs.find(q => q.key === 'QR000083').reseller_email, '');
-  r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000083'], reseller_email: SOFI } });
-  assert.deepEqual(r.json.assigned, ['QR000083']);
+  assert.equal(d.json.qrs.find(q => q.key === 'QR0003000').reseller_email, '');
+  r = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR0003000'], reseller_email: SOFI } });
+  assert.deepEqual(r.json.assigned, ['QR0003000']);
 });
 
 await t('reset_seed pide confirmación', async () => {
@@ -244,8 +244,8 @@ await t('settings: solo guarda claves permitidas', async () => {
 });
 
 await t('/api/redirect sigue público y devuelve texto', async () => {
-  await call('PUT', '/api/qrs', { as: ADMIN, body: { key: 'QR000081', url: 'https://wa.me/5492940000000', place: 'Pollería Belgrano', active: 1 } });
-  const r = await call('GET', '/api/redirect?k=QR000081');
+  await call('PUT', '/api/qrs', { as: ADMIN, body: { key: 'QR0001000', url: 'https://wa.me/5492940000000', place: 'Pollería Belgrano', active: 1 } });
+  const r = await call('GET', '/api/redirect?k=QR0001000');
   assert.equal(r.status, 200);
   assert.equal(await r.res.text(), 'https://wa.me/5492940000000');
 });
@@ -272,7 +272,7 @@ await t('migración sobre una base vieja ya existente no rompe datos', async () 
   old.sqlite.exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE qrs (key TEXT PRIMARY KEY, url TEXT DEFAULT '', place TEXT DEFAULT '', active INTEGER DEFAULT 1, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE hits (id INTEGER PRIMARY KEY AUTOINCREMENT, qr_key TEXT NOT NULL, url TEXT DEFAULT '', timestamp INTEGER NOT NULL, date TEXT NOT NULL, date_time TEXT NOT NULL);
-    INSERT INTO qrs (key, url, place) VALUES ('QR000001', 'https://a.com', 'A'), ('QR000081', '', '');
+    INSERT INTO qrs (key, url, place) VALUES ('QR000001', 'https://a.com', 'A'), ('QR0001000', '', '');
     INSERT INTO hits (qr_key, url, timestamp, date, date_time) VALUES ('QR000001', 'https://a.com', 1, '2026-01-01', '01/01/2026 10:00');`);
   const env2 = { ...env, DB: old };
   const res = await handle(new Request(base + '/api/data', { headers: { 'Cf-Access-Jwt-Assertion': await token(ADMIN) } }), env2);
@@ -280,7 +280,7 @@ await t('migración sobre una base vieja ya existente no rompe datos', async () 
   assert.equal(d.qrs.length, 2);
   assert.equal(d.hits.length, 1);
   assert.equal(Number(d.qrs.find(q => q.key === 'QR000001').legacy), 1);
-  assert.equal(Number(d.qrs.find(q => q.key === 'QR000081').legacy), 0);
+  assert.equal(Number(d.qrs.find(q => q.key === 'QR0001000').legacy), 0);
   db._resetInitForTests();
   const again = await handle(new Request(base + '/api/data', { headers: { 'Cf-Access-Jwt-Assertion': await token(ADMIN) } }), env2);
   assert.equal(again.status, 200);
@@ -300,6 +300,59 @@ await t('el admin tampoco edita QR viejos desde la página (van por el Sheet)', 
   assert.equal(r.status, 403);
   const a = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'assign', keys: ['QR000010'], reseller_email: SOFI } });
   assert.equal(a.json.skipped.length, 1);
+});
+
+await t('números de vendedor: correlativos, fijos y visibles en /api/me', async () => {
+  const d = await call('GET', '/api/data', { as: ADMIN });
+  assert.equal(d.json.me.vendor_code, '000');
+  const by = Object.fromEntries(d.json.users.map(u => [u.email, u.vendor_code]));
+  assert.equal(by[SOFI], '001');
+  assert.equal(by[JUAN], '002');
+  const again = await call('POST', '/api/users', { as: ADMIN, body: { email: SOFI, name: 'Sofía' } });
+  assert.equal(again.json.user.vendor_code, '001');
+  assert.equal((await call('GET', '/api/me', { as: SOFI })).json.me.vendor_code, '001');
+});
+
+await t('la revendedora fabrica sus tarjetas con su número y quedan a su nombre', async () => {
+  const r = await call('POST', '/api/qrs', { as: SOFI, body: { action: 'make', count: 2, reseller_email: JUAN } });
+  assert.deepEqual(r.json.created.map(c => c.key), ['QR0001001', 'QR0002001']);
+  const d = await call('GET', '/api/data', { as: SOFI });
+  assert.ok(d.json.qrs.some(q => q.key === 'QR0001001' && q.reseller_email === SOFI));
+  const act = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR0001001', url: 'https://g.page/r/z', place: 'Kiosco' } });
+  assert.ok(act.json.qr.sold_at);
+  assert.equal((await call('GET', '/r/QR0001001')).location, 'https://g.page/r/z');
+});
+
+await t('un código borrado no se vuelve a usar y dos pedidos a la vez no se pisan', async () => {
+  await call('DELETE', '/api/qrs?key=QR0002001', { as: ADMIN, body: {} });
+  const [a, b] = await Promise.all([1, 2].map(() => call('POST', '/api/qrs', { as: SOFI, body: { action: 'make', count: 3 } })));
+  const keys = [...a.json.created, ...b.json.created].map(c => c.key).sort();
+  assert.deepEqual(keys, ['QR0003001', 'QR0004001', 'QR0005001', 'QR0006001', 'QR0007001', 'QR0008001']);
+});
+
+await t('fabricar: topes, cantidades inválidas y vendedor pausado', async () => {
+  for (const count of [0, -1, 1.5, 51, 'x']) {
+    assert.equal((await call('POST', '/api/qrs', { as: SOFI, body: { action: 'make', count } })).status, 400, String(count));
+  }
+  const over = await call('POST', '/api/qrs', { as: SOFI, body: { action: 'make', count: 50 } });
+  assert.equal(over.status, 400);
+  assert.match(over.json.error, /hasta 50/);
+  assert.equal((await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'make', count: 1, reseller_email: JUAN } })).status, 400);
+  assert.equal((await call('POST', '/api/qrs', { body: { action: 'make', count: 1 } })).status, 401);
+});
+
+await t('admin fabrica para él (000) y para una revendedora', async () => {
+  const mine = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'make', count: 1 } });
+  assert.match(mine.json.created[0].key, /^QR\d{4}000$/);
+  const hers = await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'make', count: 1, reseller_email: SOFI } });
+  assert.equal(hers.json.created[0].key, 'QR0009001');
+});
+
+await t('anotar impresas: cada una solo las suyas', async () => {
+  await call('POST', '/api/qrs', { as: SOFI, body: { action: 'printed', keys: ['QR0003001', 'QR0005000'] } });
+  const d = await call('GET', '/api/data', { as: ADMIN });
+  assert.ok(d.json.qrs.find(q => q.key === 'QR0003001').printed_at);
+  assert.equal(d.json.qrs.find(q => q.key === 'QR0005000').printed_at, '');
 });
 
 console.log(`\n${passed} pruebas OK`);

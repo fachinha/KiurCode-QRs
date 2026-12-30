@@ -1,5 +1,5 @@
 import { INITIAL_DATA } from './seed-data.js';
-import { isLegacyKey } from './legacy.js';
+import { isLegacyKey, buildCardKey, ADMIN_VENDOR_CODE, MAX_CARD_NUMBER } from './legacy.js';
 
 // Fallback state when running in Cloudflare without D1 bound yet
 let memoryState = null;
@@ -55,7 +55,8 @@ const QR_EXTRA_COLUMNS = [
   ['client_contact', "TEXT DEFAULT ''"],
   ['payment_method', "TEXT DEFAULT ''"],
   ['commission_paid_at', "TEXT DEFAULT ''"],
-  ['legacy', 'INTEGER DEFAULT 0']
+  ['legacy', 'INTEGER DEFAULT 0'],
+  ['printed_at', "TEXT DEFAULT ''"]
 ];
 
 export async function ensureD1Initialized(db) {
@@ -79,6 +80,14 @@ export async function ensureD1Initialized(db) {
   }
   await db.prepare(`CREATE INDEX IF NOT EXISTS idx_qrs_reseller ON qrs(reseller_email)`).run();
 
+  const userCols = await db.prepare(`PRAGMA table_info(users)`).all();
+  if (!(userCols.results || []).some(c => c.name === 'vendor_code')) {
+    await db.prepare(`ALTER TABLE users ADD COLUMN vendor_code TEXT DEFAULT ''`).run();
+  }
+  await db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_vendor ON users(vendor_code) WHERE vendor_code <> ''`).run();
+  const noCode = await db.prepare(`SELECT email FROM users WHERE vendor_code = '' ORDER BY created_at ASC, email ASC`).all();
+  for (const u of (noCode.results || [])) await assignVendorCode(db, u.email);
+
   const countRow = await db.prepare(`SELECT COUNT(*) as total FROM qrs`).first();
   if (!countRow || Number(countRow.total) === 0) {
     await seedD1Database(db);
@@ -96,6 +105,15 @@ export async function ensureD1Initialized(db) {
   }
 
   d1Initialized = true;
+}
+
+// Número de vendedor: el siguiente al más alto. Los vendedores no se borran (se
+// pausan), así que un número nunca se repite.
+async function assignVendorCode(db, email) {
+  await db.prepare(`UPDATE users SET vendor_code = (SELECT printf('%03d', COALESCE(MAX(CAST(vendor_code AS INTEGER)), 0) + 1) FROM users)
+                    WHERE email = ? AND vendor_code = ''
+                      AND (SELECT COALESCE(MAX(CAST(vendor_code AS INTEGER)), 0) FROM users) < 999`)
+    .bind(email).run();
 }
 
 export async function seedD1Database(db) {
@@ -131,7 +149,7 @@ export async function seedD1Database(db) {
 export const DEFAULT_COMMISSION = 10000;
 export const DEFAULT_PRICE = 20000;
 
-const QR_COLUMNS = `key, url, place, active, reseller_email, sold_at, client_contact, payment_method, commission_paid_at, legacy`;
+const QR_COLUMNS = `key, url, place, active, reseller_email, sold_at, client_contact, payment_method, commission_paid_at, legacy, printed_at`;
 
 // identity: { email, role } de auth.js. Sin identity (uso interno) devuelve todo.
 export async function getAllData(env, identity = null) {
@@ -171,7 +189,7 @@ export async function getAllData(env, identity = null) {
       qrs: qrsRes.results || [],
       hits: hitsRes.results || []
     };
-    if (identity) result.me = { email: identity.email, role: identity.role, name: identity.name || '' };
+    if (identity) result.me = { email: identity.email, role: identity.role, name: identity.name || '', vendor_code: identity.vendor_code || '' };
     if (identity && identity.role === 'admin') result.users = await listUsers(env);
     return result;
   }
@@ -183,7 +201,7 @@ export async function getAllData(env, identity = null) {
     qrs: identity && identity.role === 'reseller' ? [] : state.qrs,
     hits: identity && identity.role === 'reseller' ? [] : state.hits
   };
-  if (identity) result.me = { email: identity.email, role: identity.role, name: identity.name || '' };
+  if (identity) result.me = { email: identity.email, role: identity.role, name: identity.name || '', vendor_code: identity.vendor_code || '' };
   if (identity && identity.role === 'admin') result.users = [];
   return result;
 }
@@ -211,7 +229,7 @@ export async function listUsers(env) {
   const db = requireD1(env);
   await ensureD1Initialized(db);
   const res = await db.prepare(`
-    SELECT u.email, u.name, u.active, u.created_at,
+    SELECT u.email, u.name, u.active, u.vendor_code, u.created_at,
       (SELECT COUNT(*) FROM qrs q WHERE q.reseller_email = u.email) AS assigned,
       (SELECT COUNT(*) FROM qrs q WHERE q.reseller_email = u.email AND q.sold_at <> '') AS sold,
       (SELECT COUNT(*) FROM qrs q WHERE q.reseller_email = u.email AND q.sold_at <> '' AND q.commission_paid_at = '') AS unpaid
@@ -228,7 +246,8 @@ export async function upsertUser(env, { email, name = '', active = 1 }) {
                     ON CONFLICT(email) DO UPDATE SET name = excluded.name, active = excluded.active`)
     .bind(cleanEmail, sanitizeText(name), active ? 1 : 0)
     .run();
-  return { email: cleanEmail, name: sanitizeText(name), active: active ? 1 : 0 };
+  await assignVendorCode(db, cleanEmail);
+  return db.prepare(`SELECT email, name, active, vendor_code FROM users WHERE email = ?`).bind(cleanEmail).first();
 }
 
 // Le da tarjetas de stock a un revendedor (o las devuelve a Lucas con email '').
@@ -397,45 +416,68 @@ export async function upsertQR(env, { key, url, place, active = 1 }) {
   return { key: cleanKey, url: cleanUrl, place: cleanPlace, active: active ? 1 : 0 };
 }
 
-export async function createBatchQRs(env, count = 10) {
-  const num = Math.min(Math.max(Number(count) || 10, 1), 200);
-  const data = await getAllData(env);
+// Cuántas tarjetas sin vender puede tener a la vez un revendedor que se fabrica las suyas.
+export const MAX_UNSOLD_PER_RESELLER = 50;
 
-  let maxNum = 0;
-  for (const qr of data.qrs) {
-    const match = /^QR(\d+)$/i.exec(qr.key);
-    if (match) {
-      const n = parseInt(match[1], 10);
-      if (n > maxNum) maxNum = n;
+const CARD_KEY_GLOB = 'QR[0-9][0-9][0-9][0-9]';
+
+// Reserva los próximos números de un vendedor. El contador queda guardado aparte
+// para que un código ya impreso no se vuelva a usar aunque se borre la tarjeta.
+async function reserveCardNumbers(db, vendorCode, count) {
+  const settingKey = `card_seq_${vendorCode}`;
+  const maxRow = await db.prepare(`SELECT COALESCE(MAX(CAST(substr(key, 3, 4) AS INTEGER)), 0) AS n FROM qrs WHERE key GLOB ?`)
+    .bind(CARD_KEY_GLOB + vendorCode).first();
+  const existingMax = Number(maxRow?.n || 0);
+  const row = await db.prepare(`INSERT INTO settings (key, value) SELECT ?1, CAST(?2 + ?3 AS TEXT) WHERE ?2 + ?3 <= ?4
+      ON CONFLICT(key) DO UPDATE SET value = CAST(MAX(CAST(value AS INTEGER), ?2) + ?3 AS TEXT)
+      WHERE MAX(CAST(value AS INTEGER), ?2) + ?3 <= ?4
+      RETURNING value`)
+    .bind(settingKey, existingMax, count, MAX_CARD_NUMBER).first();
+  if (!row) throw new Error('Este vendedor llegó al máximo de 9999 tarjetas.');
+  const last = Number(row.value);
+  return Array.from({ length: count }, (_, i) => last - count + 1 + i);
+}
+
+// Fabrica tarjetas nuevas. Sin resellerEmail son de Lucas (vendedor 000).
+export async function makeCards(env, { count = 10, resellerEmail = '', max = 200 } = {}) {
+  const db = requireD1(env);
+  await ensureD1Initialized(db);
+  const num = Number(count);
+  if (!Number.isInteger(num) || num < 1 || num > max) throw new Error(`Podés fabricar entre 1 y ${max} tarjetas por vez.`);
+
+  const email = String(resellerEmail || '').trim().toLowerCase();
+  let vendorCode = ADMIN_VENDOR_CODE;
+  if (email) {
+    const user = await db.prepare(`SELECT vendor_code, active FROM users WHERE email = ?`).bind(email).first();
+    if (!user || Number(user.active) !== 1) throw new Error('Ese revendedor no existe o está pausado.');
+    if (!user.vendor_code) throw new Error('Ese revendedor no tiene número: se llegó al máximo de 999.');
+    vendorCode = user.vendor_code;
+    const row = await db.prepare(`SELECT COUNT(*) AS n FROM qrs WHERE reseller_email = ? AND sold_at = ''`).bind(email).first();
+    const left = MAX_UNSOLD_PER_RESELLER - Number(row?.n || 0);
+    if (num > left) {
+      throw new Error(left > 0
+        ? `Se pueden tener hasta ${MAX_UNSOLD_PER_RESELLER} tarjetas sin vender. Quedan ${left} para fabricar.`
+        : `Ya hay ${MAX_UNSOLD_PER_RESELLER} tarjetas sin vender. Vendé alguna para fabricar más.`);
     }
   }
 
-  const created = [];
-  const db = env?.DB;
+  const keys = (await reserveCardNumbers(db, vendorCode, num)).map(n => buildCardKey(n, vendorCode));
+  const stmts = keys.map(key => db.prepare(`INSERT INTO qrs (key, url, place, active, reseller_email) VALUES (?, '', '', 1, ?)`).bind(key, email));
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  return keys.map(key => ({ key, url: '', place: '', active: 1, reseller_email: email }));
+}
 
-  if (db) {
-    const stmts = [];
-    for (let i = 1; i <= num; i++) {
-      const nextKey = 'QR' + String(maxNum + i).padStart(6, '0');
-      created.push({ key: nextKey, url: '', place: '', active: 1 });
-      stmts.push(
-        db.prepare(`INSERT OR IGNORE INTO qrs (key, url, place, active) VALUES (?, '', '', 1)`).bind(nextKey)
-      );
-    }
-    for (let i = 0; i < stmts.length; i += 50) {
-      await db.batch(stmts.slice(i, i + 50));
-    }
-    return created;
-  }
-
-  const state = getMemoryState();
-  for (let i = 1; i <= num; i++) {
-    const nextKey = 'QR' + String(maxNum + i).padStart(6, '0');
-    const newQr = { key: nextKey, url: '', place: '', active: 1 };
-    state.qrs.push(newQr);
-    created.push(newQr);
-  }
-  return created;
+// Anota que se bajó el PDF de estas tarjetas. El revendedor solo puede con las suyas.
+export async function markPrinted(env, identity, keys) {
+  const db = requireD1(env);
+  await ensureD1Initialized(db);
+  const list = (Array.isArray(keys) ? keys : []).map(sanitizeText).filter(k => !isLegacyKey(k)).slice(0, 200);
+  const stamp = nowIso();
+  const stmts = list.map(key => identity.role === 'admin'
+    ? db.prepare(`UPDATE qrs SET printed_at = ? WHERE key = ?`).bind(stamp, key)
+    : db.prepare(`UPDATE qrs SET printed_at = ? WHERE key = ? AND reseller_email = ?`).bind(stamp, key, identity.email));
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  return { printed: list.length };
 }
 
 export async function deleteQR(env, key) {

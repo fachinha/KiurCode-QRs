@@ -18,6 +18,7 @@
 // ==========================================================================
 
 import { ensureD1Initialized } from './db.js';
+import { ADMIN_VENDOR_CODE } from './legacy.js';
 
 const CERTS_CACHE_MS = 60 * 60 * 1000;
 let certsCache = { url: '', fetchedAt: 0, keys: {} };
@@ -144,15 +145,15 @@ export async function getIdentity(request, env) {
   }
 
   if (adminList(env).includes(email)) {
-    return { email, role: 'admin', name: '' };
+    return { email, role: 'admin', name: '', vendor_code: ADMIN_VENDOR_CODE };
   }
 
   const db = env.DB;
   if (!db) return null;
   await ensureD1Initialized(db);
-  const row = await db.prepare(`SELECT email, name, active FROM users WHERE email = ?`).bind(email).first();
+  const row = await db.prepare(`SELECT email, name, active, vendor_code FROM users WHERE email = ?`).bind(email).first();
   if (row && Number(row.active) === 1) {
-    return { email, role: 'reseller', name: row.name || '' };
+    return { email, role: 'reseller', name: row.name || '', vendor_code: row.vendor_code || '' };
   }
   return null;
 }

@@ -7,7 +7,7 @@ Qué queda protegido y qué no:
 | Dirección | Quién entra |
 |---|---|
 | `/panel/` y `/api/...` | Solo vos y los revendedores que habilites |
-| `/r/QR000081` y `/?k=QR000081` | Cualquiera (son los escaneos de las tarjetas) |
+| `/r/QR0001000` y `/?k=QR0001000` | Cualquiera (son los escaneos de las tarjetas) |
 | `/sin-activar.html` | Cualquiera |
 
 ## 1. Activar Zero Trust (si nunca lo usaste)
@@ -54,8 +54,10 @@ Si falta alguna variable, nadie entra al panel. Es a propósito: el panel no que
 
 Son dos pasos, y faltando cualquiera de los dos no entra:
 
-1. En el panel, pestaña **Revendedores** > **Agregar revendedor** (nombre y mail).
+1. En el panel, pestaña **Revendedores** > **Agregar revendedor** (nombre y mail). Le asigna su número y arma la invitación para mandarle por WhatsApp.
 2. En Zero Trust, en la política de la aplicación, sumá ese mail en **Include > Emails**.
+
+Mandale la invitación recién después del paso 2.
 
 Para sacar a alguien: **Pausar** en el panel y borrar su mail de la política.
 

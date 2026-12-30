@@ -311,14 +311,8 @@ function updateTopCountersAndBanner() {
 
 function buildQrEncodedUrl(key) {
   // Los viejos están impresos con la base de GitHub: siempre se muestran con esa.
-  let base = isLegacyKey(key)
-    ? LEGACY_BASE_PAGE
-    : (STATE.settings.basePage || window.location.origin + '/').trim();
-  if (!base.includes('?')) {
-    if (!base.endsWith('/')) base += '/';
-    return `${base}?k=${encodeURIComponent(key)}`;
-  }
-  return `${base}&k=${encodeURIComponent(key)}`;
+  if (isLegacyKey(key)) return `${LEGACY_BASE_PAGE}?k=${encodeURIComponent(key)}`;
+  return KiurCards.cardUrl(key, STATE.settings.basePage);
 }
 
 function detectPlatform(url) {

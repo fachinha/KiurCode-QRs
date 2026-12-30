@@ -1,6 +1,7 @@
 import {
   upsertQR,
-  createBatchQRs,
+  makeCards,
+  markPrinted,
   deleteQR,
   bulkImportQRs,
   seedD1Database,
@@ -46,14 +47,32 @@ export async function onRequestPut(context) {
 }
 
 export async function onRequestPost(context) {
-  const auth = await requireRole(context, 'admin');
+  const auth = await requireRole(context, 'admin', 'reseller');
   if (auth.response) return auth.response;
   try {
     const body = await context.request.json();
     const action = body.action || 'add';
+    const isAdmin = auth.identity.role === 'admin';
+
+    // Lo único que puede hacer un revendedor acá: fabricar tarjetas para él y
+    // anotar que las imprimió. El resto es solo del admin.
+    if (action === 'make') {
+      const created = await makeCards(context.env, {
+        count: body.count,
+        resellerEmail: isAdmin ? body.reseller_email : auth.identity.email,
+        max: 50
+      });
+      return jsonResponse({ ok: true, created });
+    }
+
+    if (action === 'printed') {
+      return jsonResponse({ ok: true, ...(await markPrinted(context.env, auth.identity, body.keys)) });
+    }
+
+    if (!isAdmin) return jsonResponse({ ok: false, error: 'No tenés permiso para hacer esto.' }, 403);
 
     if (action === 'batch') {
-      const created = await createBatchQRs(context.env, body.count || 10);
+      const created = await makeCards(context.env, { count: body.count || 10 });
       return jsonResponse({ ok: true, created });
     }
 
