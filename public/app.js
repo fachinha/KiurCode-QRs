@@ -10,6 +10,7 @@ let STATE = {
   qrs: [],
   hits: [],
   users: [],
+  prices: {},
   me: null,
   activeView: 'sheet',
   sheetGroup: 'nuevos',
@@ -132,6 +133,7 @@ async function fetchAndRenderAll() {
 
     STATE.storageMode = data.storageMode || 'cloudflare-d1';
     STATE.settings = data.settings || { basePage: 'https://fachinha.github.io/QRdinamicos/' };
+    STATE.prices = data.prices || {};
     STATE.qrs = Array.isArray(data.qrs) ? data.qrs : [];
     STATE.hits = Array.isArray(data.hits) ? data.hits : [];
 

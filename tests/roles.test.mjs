@@ -126,7 +126,8 @@ await t('revendedora ve solo sus 3 tarjetas, sin datos de otros ni lista de usua
   assert.equal(r.json.me.role, 'reseller');
   assert.deepEqual(r.json.qrs.map(q => q.key), ['QR0001000', 'QR0002000', 'QR0003000']);
   assert.equal(r.json.users, undefined);
-  assert.deepEqual(Object.keys(r.json.settings).sort(), ['basePage', 'commissionPerCard', 'pricePerCard']);
+  assert.deepEqual(Object.keys(r.json.settings).sort(), ['basePage']);
+  assert.deepEqual(r.json.prices, { 1: 20000, 2: 35000, 3: 50000, 4: 65000 });
   assert.equal(r.json.hits.length, 0);
 });
 
@@ -237,7 +238,7 @@ await t('reset_seed pide confirmación', async () => {
 });
 
 await t('settings: solo guarda claves permitidas', async () => {
-  await call('PUT', '/api/settings', { as: ADMIN, body: { commissionPerCard: '10000', migration_legacy_done: '0', evil: 'x' } });
+  await call('PUT', '/api/settings', { as: ADMIN, body: { migration_legacy_done: '0', evil: 'x' } });
   const d = await call('GET', '/api/data', { as: ADMIN });
   assert.equal(d.json.settings.evil, undefined);
   assert.equal(d.json.settings.migration_legacy_done, '1');
@@ -353,6 +354,21 @@ await t('anotar impresas: cada una solo las suyas', async () => {
   const d = await call('GET', '/api/data', { as: ADMIN });
   assert.ok(d.json.qrs.find(q => q.key === 'QR0003001').printed_at);
   assert.equal(d.json.qrs.find(q => q.key === 'QR0005000').printed_at, '');
+});
+
+await t('combos: guardan tamaño y precio, y no se cambian una vez saldados', async () => {
+  const put = body => call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR0004001', url: 'https://wa.me/1', place: 'Bar', ...body } });
+  for (const combo_size of [0, 5, 1.5, 'x']) assert.equal((await put({ combo_size })).status, 400, String(combo_size));
+  let r = await put({ combo_size: 3, combo_price: 1 });
+  assert.deepEqual([r.json.qr.combo_size, r.json.qr.combo_price], [3, 50000]);
+  r = await put({ combo_size: 2 });
+  assert.equal(r.json.qr.combo_price, 35000);
+  assert.equal((await put({})).json.qr.combo_price, 35000);
+  await call('POST', '/api/qrs', { as: ADMIN, body: { action: 'commission', keys: ['QR0004001'] } });
+  assert.equal((await put({ combo_size: 4 })).status, 400);
+  assert.equal((await put({ combo_size: 2, url: 'https://wa.me/2' })).json.qr.url, 'https://wa.me/2');
+  const solo = await call('PUT', '/api/qrs', { as: SOFI, body: { key: 'QR0005001', url: 'https://wa.me/1', place: 'Bar' } });
+  assert.deepEqual([solo.json.qr.combo_size, solo.json.qr.combo_price], [1, 20000]);
 });
 
 console.log(`\n${passed} pruebas OK`);

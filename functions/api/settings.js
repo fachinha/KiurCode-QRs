@@ -1,7 +1,7 @@
 import { updateSettings } from '../_shared/db.js';
 import { requireRole, jsonResponse } from '../_shared/auth.js';
 
-const ALLOWED_KEYS = ['basePage', 'commissionPerCard', 'pricePerCard'];
+const ALLOWED_KEYS = ['basePage'];
 
 export async function onRequestPut(context) {
   const auth = await requireRole(context, 'admin');

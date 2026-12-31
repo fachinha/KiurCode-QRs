@@ -1,5 +1,6 @@
 import { INITIAL_DATA } from './seed-data.js';
 import { isLegacyKey, buildCardKey, ADMIN_VENDOR_CODE, MAX_CARD_NUMBER } from './legacy.js';
+import { COMBO_PRICES, comboPrice } from './prices.js';
 
 // Fallback state when running in Cloudflare without D1 bound yet
 let memoryState = null;
@@ -56,7 +57,10 @@ const QR_EXTRA_COLUMNS = [
   ['payment_method', "TEXT DEFAULT ''"],
   ['commission_paid_at', "TEXT DEFAULT ''"],
   ['legacy', 'INTEGER DEFAULT 0'],
-  ['printed_at', "TEXT DEFAULT ''"]
+  ['printed_at', "TEXT DEFAULT ''"],
+  // Cómo se vendió: tarjetas del combo (1 = sola) y precio del combo entero en ese momento.
+  ['combo_size', 'INTEGER DEFAULT 1'],
+  ['combo_price', 'INTEGER DEFAULT 0']
 ];
 
 export async function ensureD1Initialized(db) {
@@ -146,10 +150,7 @@ export async function seedD1Database(db) {
   }
 }
 
-export const DEFAULT_COMMISSION = 10000;
-export const DEFAULT_PRICE = 20000;
-
-const QR_COLUMNS = `key, url, place, active, reseller_email, sold_at, client_contact, payment_method, commission_paid_at, legacy, printed_at`;
+const QR_COLUMNS = `key, url, place, active, reseller_email, sold_at, client_contact, payment_method, commission_paid_at, legacy, printed_at, combo_size, combo_price`;
 
 // identity: { email, role } de auth.js. Sin identity (uso interno) devuelve todo.
 export async function getAllData(env, identity = null) {
@@ -172,20 +173,19 @@ export async function getAllData(env, identity = null) {
     ]);
 
     const allSettings = {
-      basePage: INITIAL_DATA.settings.basePage,
-      commissionPerCard: String(DEFAULT_COMMISSION),
-      pricePerCard: String(DEFAULT_PRICE)
+      basePage: INITIAL_DATA.settings.basePage
     };
     for (const row of (settingsRes.results || [])) {
       allSettings[row.key] = row.value;
     }
     const settings = isReseller
-      ? { basePage: allSettings.basePage, commissionPerCard: allSettings.commissionPerCard, pricePerCard: allSettings.pricePerCard }
+      ? { basePage: allSettings.basePage }
       : allSettings;
 
     const result = {
       storageMode: 'cloudflare-d1',
       settings,
+      prices: COMBO_PRICES,
       qrs: qrsRes.results || [],
       hits: hitsRes.results || []
     };
@@ -198,6 +198,7 @@ export async function getAllData(env, identity = null) {
   const result = {
     storageMode: 'memory',
     settings: state.settings,
+    prices: COMBO_PRICES,
     qrs: identity && identity.role === 'reseller' ? [] : state.qrs,
     hits: identity && identity.role === 'reseller' ? [] : state.hits
   };
@@ -316,8 +317,17 @@ export async function resellerUpdateQR(env, identity, body) {
   // La venta queda registrada la primera vez que la tarjeta recibe un link.
   const soldAt = qr.sold_at || (url ? nowIso() : '');
 
-  await db.prepare(`UPDATE qrs SET url = ?, place = ?, client_contact = ?, payment_method = ?, sold_at = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE key = ?`)
-    .bind(url, place, contact, payment, soldAt, key)
+  // El precio se fija al vender. Corregir el link no lo cambia; corregir el combo sí,
+  // salvo que el vendedor ya le haya pagado a Lucas.
+  const size = body.combo_size !== undefined ? Number(body.combo_size) : Number(qr.combo_size || 1);
+  let price = Number(qr.combo_price || 0);
+  if (size !== Number(qr.combo_size || 1) || !price) {
+    if (qr.commission_paid_at) throw new Error('Esa venta ya está saldada: no se puede cambiar el combo.');
+    price = comboPrice(size);
+  }
+
+  await db.prepare(`UPDATE qrs SET url = ?, place = ?, client_contact = ?, payment_method = ?, sold_at = ?, combo_size = ?, combo_price = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE key = ?`)
+    .bind(url, place, contact, payment, soldAt, size, price, key)
     .run();
   return db.prepare(`SELECT ${QR_COLUMNS} FROM qrs WHERE key = ?`).bind(key).first();
 }
